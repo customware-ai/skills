@@ -15,11 +15,9 @@ The app's server calls the Customware API for its own project. With it the app c
 
 ## Setup
 
-1. While the organization's Customware API feature is on, CW Agents injects two server environment values into the dev sandbox and the live app:
-   - `CUSTOMWARE_API_URL`: the project's base URL. Use it as is; never build or hardcode it.
-   - `CUSTOMWARE_API_KEY`: the bearer key.
-   If either is missing, report that the Customware API isn't available for this org. Never invent credentials.
-2. Put every call in one server module, `apps/api/src/services/customware.ts`, written as in [Server module](#server-module).
+1. While the organization's Customware API feature is on, CW Agents injects the server environment value `CUSTOMWARE_API_KEY` into the dev sandbox and the live app. If it's missing, report that the Customware API isn't available for this org. Never invent credentials.
+2. Put every call in one server module, `apps/api/src/services/customware.ts`, written as in [Server module](#server-module). Its base URL is a constant: `https://agents.customware.ai/api/features/cw-api/v1/<projectId>`.
+   - Read `projectId` from the Builder's raw task record at `.tasks/task.json` (the brief `.tasks/task.md` lists it in its frontmatter) and write the real ID into the constant. If you can't determine it, report that in the task outcome; a placeholder won't work.
 3. **The dev sandbox and previews are dry runs.** There, `POST /tasks` checks the request and returns `{ "dryRun": true, "task": null }` without filing anything. Only the live app files real tasks.
    - Handle both shapes, and test the form against the dry run. Reads work everywhere.
    - Never treat a dry run as a failure, and never try to work around it.
@@ -40,7 +38,7 @@ The app's server calls the Customware API for its own project. With it the app c
 
 Each request sends `Authorization: Bearer ${CUSTOMWARE_API_KEY}`.
 
-**`POST {CUSTOMWARE_API_URL}/tasks`** files a draft task.
+**`POST {API_URL}/tasks`** files a draft task.
 
 - Headers:
   - `Content-Type: application/json`;
@@ -49,12 +47,12 @@ Each request sends `Authorization: Bearer ${CUSTOMWARE_API_KEY}`.
 - Live app: `201 { dryRun: false, task: { id, number, name, status, support } }`.
 - Sandbox or preview: `200 { dryRun: true, task: null }`.
 
-**`GET {CUSTOMWARE_API_URL}/tasks/{id}`** returns `{ id, number, name, status, support }`.
+**`GET {API_URL}/tasks/{id}`** returns `{ id, number, name, status, support }`.
 
 - `status` is the task's current status: `pending`, `hold`, `building`, `needs_attention`, `completed`, `failed` or `cancelled`. It can be any task in the project, not only ones the app filed.
 - Show it in plain words, as in [example 2](#2-status-of-a-filed-request).
 
-**`GET {CUSTOMWARE_API_URL}/help`** returns `{ content }`: the project's Help document as Markdown, or `null` when there is none.
+**`GET {API_URL}/help`** returns `{ content }`: the project's Help document as Markdown, or `null` when there is none.
 
 ### Errors
 
@@ -63,7 +61,7 @@ Every response carries an `x-request-id` header. Errors have the body `{ "error"
 | `code` | Status | Meaning |
 | --- | --- | --- |
 | `invalid_json`, `invalid_request` | 400 | The body isn't JSON, breaks the contract, or the `Idempotency-Key` is missing. |
-| `unauthorized` | 401 | The key is missing, wrong, or belongs to another project. |
+| `unauthorized` | 401 | The key is missing or wrong, or the URL constant has another project's ID. |
 | `feature_off`, `project_unavailable`, `forbidden` | 403 | The feature is off, the organization is being deleted, or it has no owner to credit the task to. |
 | `project_not_found`, `task_not_found` | 404 | The project no longer exists, or no task with that ID in this project. |
 | `conflict`, `project_busy` | 409 | The `Idempotency-Key` was used with a different body or the write collided (see `message`), or the project is being deleted. |
@@ -100,12 +98,11 @@ const Filed = z.discriminatedUnion("dryRun", [
 ]);
 export type FiledRequest = z.infer<typeof Filed>;
 
-const config = Result.try({
-  try: () =>
-    z.object({ url: z.string().url(), key: z.string().min(1) }).parse({
-      url: process.env.CUSTOMWARE_API_URL,
-      key: process.env.CUSTOMWARE_API_KEY,
-    }),
+// The project ID comes from .tasks/task.json; never a placeholder.
+const API_URL = "https://agents.customware.ai/api/features/cw-api/v1/<projectId>";
+
+const apiKey = Result.try({
+  try: () => z.string().min(1).parse(process.env.CUSTOMWARE_API_KEY),
   catch: () => "NOT_AVAILABLE" as const,
 });
 
@@ -114,12 +111,12 @@ async function call<T>(
   schema: z.ZodType<T>,
   init: { method: "GET" } | { method: "POST"; body: object; idempotencyKey: string },
 ): Promise<Result<T, CustomwareError>> {
-  if (config.isErr()) return config;
-  const { url, key } = config.value;
+  if (apiKey.isErr()) return apiKey;
+  const key = apiKey.value;
   const unsure = init.method === "POST" ? ("UNCONFIRMED" as const) : ("FAILED" as const);
   const response = await Result.tryPromise({
     try: () =>
-      fetch(`${url}/${path}`, {
+      fetch(`${API_URL}/${path}`, {
         method: init.method,
         headers: {
           Authorization: `Bearer ${key}`,
