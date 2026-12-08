@@ -23,6 +23,7 @@ The app's server calls the Customware API for its own project. With it the app c
 3. **The dev sandbox and previews are dry runs.** There, `POST /tasks` checks the request and returns `{ "dryRun": true, "task": null }` without filing anything. Only the live app files real tasks.
    - Handle both shapes, and test the form against the dry run. Reads work everywhere.
    - Never treat a dry run as a failure, and never try to work around it.
+   - Tell the person it was a test, as in [example 1](#1-a-feedback-or-bug-report-form) ("Test mode: the request was checked, not sent."), so nobody checking a preview mistakes it for a real filing.
 
 ## What a filed task is
 
