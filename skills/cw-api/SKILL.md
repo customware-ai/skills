@@ -60,9 +60,9 @@ Every response carries an `x-request-id` header. Errors have the body `{ "error"
 
 | `code` | Status | Meaning |
 | --- | --- | --- |
-| `invalid_json`, `invalid_request` | 400 | The body isn't JSON, breaks the contract, or the `Idempotency-Key` is missing. |
+| `invalid_json`, `invalid_request` | 400 | The body isn't JSON, breaks the contract, or the `Idempotency-Key` is missing or malformed. |
 | `unauthorized` | 401 | The key is missing or wrong, or the URL constant has another project's ID. |
-| `feature_off`, `project_unavailable`, `forbidden` | 403 | The feature is off, the organization is being deleted, or it has no owner to credit the task to. |
+| `feature_off`, `project_unavailable`, `forbidden` | 403 | The feature is off, the organization is gone or being deleted, or it has no owner to credit the task to. |
 | `project_not_found`, `task_not_found` | 404 | The project no longer exists, or no task with that ID in this project. |
 | `conflict`, `project_busy` | 409 | The `Idempotency-Key` was used with a different body or the write collided (see `message`), or the project is being deleted. |
 | `body_timeout` | 408 | The body took longer than 60 s to arrive. |
