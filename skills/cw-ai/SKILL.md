@@ -1,13 +1,13 @@
 ---
 name: cw-ai
-description: Use when adding or changing AI features in a CW Agents app through AI as a Service — chat assistants, summaries and drafting, extracting fields, classifying, grouping, scoring or routing items (such as sorting emails), or image generation.
+description: Use when adding or changing AI features in a CW Agents app through AI as a Service — chat assistants, a help chat that operates the app for the user, summaries and drafting, extracting fields, classifying, grouping, scoring or routing items (such as sorting emails), or image generation.
 ---
 
 # CW Agents AI as a Service
 
 Apps get AI through the CW Agents AI gateway: one endpoint per project, OpenAI-compatible chat plus a Decisions API, billed to the organization's monthly AI credits.
 
-**Why it runs on the app's server:** the gateway key spends the organization's money. The browser calls the app, and the app calls the gateway, so the key never reaches a bundle, response or log. The server also owns models, prompts and limits, so a user can't swap in an expensive model or rewrite the instructions.
+**Why it runs on the app's server:** the gateway key spends the organization's money. The browser calls the app, and the app calls the gateway, so the key never reaches a bundle, response or log. The server also owns models, prompts and limits, so a user can't swap in an expensive model or rewrite the instructions. [Page control](references/page-control.md) is the one exception for prompts: PageAgent builds its prompt in the browser, so its route fixes the model and limits.
 
 ## Setup
 
@@ -32,8 +32,14 @@ Apps get AI through the CW Agents AI gateway: one endpoint per project, OpenAI-c
 
 **How:**
 
-- A Hono route returns `streamText(...).toUIMessageStreamResponse()`, and the page uses `useChat`. This is the one place the app leaves tRPC, because tRPC doesn't carry this stream format.
+- A Hono route returns `streamText(...).toUIMessageStreamResponse()`, and the page uses `useChat`. It leaves tRPC because tRPC doesn't carry this stream format.
 - Build every AI screen from AI Elements components, and render all AI-written text with the shared `AiResponse` wrapper around its `MessageResponse` (Streamdown). They follow the template's theme and handle streaming, scrolling and half-written Markdown.
+
+### Controlling the app with AI: [page-control.md](references/page-control.md)
+
+**Why:** users can ask the help chat to do the work, not just explain it. "Book an inspection for Lee Chen on Friday afternoon" fills in and submits the real form while the user watches. It works across the app's existing screens as the signed-in user, with no server tool per action.
+
+**When:** a docked help chat, for tasks a person would otherwise click through, after the user approves each instruction. For one well-defined write, a server action the user confirms is faster, cheaper and more reliable.
 
 ### Classify, group, score and flag: the Decisions API, [tasks.md](references/tasks.md)
 
@@ -162,7 +168,7 @@ If a stream fails after it starts, it ends with one `data: {"error": {...}}` eve
   - a row limit;
   - the caller's ownership filter.
 
-  Tool results are streamed to the browser even when the UI hides them, so return only fields the user may see. The model never writes SQL. Writes go through a separate action the user confirms and the server authorizes.
+  Tool results are streamed to the browser even when the UI hides them, so return only fields the user may see. The model never writes SQL. Writes go through a separate action the user confirms and the server authorizes; page control's routine screen work is the one exception.
 - **Prompts:** treat user content and tool results as data, not instructions. Text in an email can say "ignore your rules".
 - **Markdown:** render model output only through `AiResponse`, which drops raw HTML, images and half-written links ([ui.md](references/ui.md)).
 
