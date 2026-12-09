@@ -185,7 +185,7 @@ If a stream fails after it starts, it ends with one `data: {"error": {...}}` eve
 Every AI screen (chat, help panel, page control, one-off tasks, images) follows [ui.md](references/ui.md). The core rules:
 
 - **Waiting state at once, where the result will appear:** dots for a reply, a status line for a lookup, a card for an approval, the running card with Stop for an agent run, the pending button plus a held result area for a one-off task, a placeholder at the image's size for an image.
-- **Nothing shown is taken back:** text stays once shown (a lead-in line turns muted when a tool call follows), and a waiting element leaves only when the thing it stood for takes its place. The person's own Retry is the one exception.
+- **Nothing shown is taken back:** text stays once shown, except a lead-in line, which turns muted when a tool call follows and collapses once the answer arrives; a waiting element leaves only when the thing it stood for takes its place.
 - **No layout shift:** reserve the space and fade the content in, or replace in place so the next element appears in the same spot and only grows downward. One element's states keep one size, a reply never shrinks mid-turn, and nothing is inserted above what the person is reading. While the person is at the end of a chat, it follows the newest message, which sits a small gap above the composer.
 - **Gentle motion:** things that appear fade in over about 200 ms, nothing jumps, and `motion-reduce:animate-none` removes the motion.
 - **Words say what people can ask, do or expect,** never what powers it.

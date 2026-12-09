@@ -333,12 +333,15 @@ export default function Chat({
                   const { reply } = row;
                   const current = position === rows.length - 1;
                   const start = reply ? answerStart(reply) : 0;
-                  const texts = (reply?.parts ?? []).flatMap((part, index) =>
+                  const shown = (reply?.parts ?? []).flatMap((part, index) =>
                     isTextUIPart(part) && part.text.trim() !== ""
                       ? [{ index, text: part.text }]
                       : [],
                   );
-                  const lastText = texts.at(-1)?.index;
+                  const lastText = shown.at(-1)?.index;
+                  const texts = shown
+                    .map((text) => ({ ...text, gone: text.index < start && text.index !== lastText }))
+                    .filter(({ gone }) => current || !gone);
                   const streaming = current && status === "streaming";
                   const cut = streaming || (reply !== undefined && unfinished.has(reply.id));
                   const wasStopped = reply !== undefined && unfinished.get(reply.id) === "stopped";
@@ -360,19 +363,26 @@ export default function Chat({
                           ref={current ? heldReply : undefined}
                           className="transition-[min-height] duration-300 motion-reduce:transition-none"
                         >
-                          {texts.map(({ index, text }) => (
-                            // Text stays once shown. A lead-in fades to muted when a tool call follows it.
-                            <div
-                              key={index}
-                              className={`${APPEAR} transition-colors duration-300 ${index < start ? "text-muted-foreground" : ""}`}
-                            >
-                              <AiResponse
-                                text={text}
-                                partial={cut && index === lastText}
-                                isAnimating={streaming && index === lastText}
-                              />
-                            </div>
-                          ))}
+                          {texts.map(({ index, text, gone }) => {
+                            const leadIn = index < start;
+                            return (
+                              <div
+                                key={index}
+                                inert={gone}
+                                className={`grid transition-[grid-template-rows,margin,opacity,translate] duration-300 motion-reduce:transition-none ${gone ? "-mb-2.5 -translate-y-2 grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
+                              >
+                                <div
+                                  className={`min-h-0 overflow-hidden ${APPEAR} transition-colors duration-300 ${leadIn ? "text-muted-foreground" : ""}`}
+                                >
+                                  <AiResponse
+                                    text={text}
+                                    partial={cut && index === lastText}
+                                    isAnimating={streaming && index === lastText}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
                           {card && (
                             <PageActionCard
                               key={card.toolCallId}

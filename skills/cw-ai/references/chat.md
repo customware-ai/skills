@@ -32,7 +32,7 @@ export const AI_TEXT_TOO_LONG = "This text is too long for the AI. Shorten it an
 - The tool calls the app's existing service and query: allowlisted inputs, parameterized, with a row limit.
 - It returns only fields the user may see, because tool results stream to the browser.
 - The typed outcome lets the model tell success from failure. Nothing found, such as an unknown name or an empty list, is a successful lookup, not a failure.
-- The system prompt makes replies read like a person answering: no "Let me check…" lines, no internal names (organization, project ID, tool names), only the answer, never where it came from. Models still write a lead-in now and then, so the page keeps it ([ui.md](ui.md#messages-and-replies)).
+- The system prompt makes replies read like a person answering: no "Let me check…" lines, no internal names (organization, project ID, tool names), only the answer, never where it came from. Models still write a lead-in now and then, so the page keeps it until the answer arrives ([ui.md](ui.md#messages-and-replies)).
 - `stopWhen` bounds the steps, and `timeout` bounds the whole reply.
 - `experimental_download` returns `null` for every file, so the server never fetches a URL the browser put in the history.
 - In a read-only chat, the browser can edit the history it sends, but that only changes its own conversation. A tool that writes follows [support-chat.md](support-chat.md). `safeValidateUIMessages` checks each registered tool's parts against its `inputSchema` and `outputSchema`, so give every tool both. It can't prove a result is real, so each tool checks the caller's access itself when the app has users.

@@ -14,11 +14,11 @@ These rules apply to every AI feature: chat, the help panel, page control, one-o
 
    Example: [`chat-reply.tsx` L84–L107](../assets/examples/apps/app/app/components/chat-reply.tsx#L84-L107), [`chat-reply.tsx` L33–L82](../assets/examples/apps/app/app/components/chat-reply.tsx#L33-L82), [`ai-tasks.tsx` L22–L45](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L22-L45), [`ai-tasks.tsx` L157](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L157), [`ai-tasks.tsx` L266–L273](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L266-L273), [`ai-tasks.tsx` L305–L314](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L305-L314)
 
-2. **Nothing shown is taken back.** Text that flashes and vanishes reads as a glitch. Text stays once shown; a lead-in line turns muted when a tool call follows (see [Messages and replies](#messages-and-replies)). A waiting element leaves only when the thing it stood for takes its place. The one exception is the person's own Retry, which replaces a reply that was cut off.
+2. **Nothing shown is taken back.** Text that flashes and vanishes reads as a glitch. Text stays once shown, except a lead-in line, which collapses once the answer arrives ([Messages and replies](#messages-and-replies)). A waiting element leaves only when the thing it stood for takes its place.
 
-   Example: [`chat.tsx` L59–L68](../assets/examples/apps/app/app/components/chat.tsx#L59-L68), [`chat.tsx` L364–L374](../assets/examples/apps/app/app/components/chat.tsx#L364-L374)
+   Example: [`chat.tsx` L59–L68](../assets/examples/apps/app/app/components/chat.tsx#L59-L68), [`chat.tsx` L341–L344](../assets/examples/apps/app/app/components/chat.tsx#L341-L344), [`chat.tsx` L366–L385](../assets/examples/apps/app/app/components/chat.tsx#L366-L385)
 
-3. **No layout shift.** Anything already on screen holds its position while the reply, a card or a result changes. Use one of two techniques:
+3. **No layout shift.** Anything already on screen holds its position while the reply, a card or a result changes. The one movement is inside the current reply: its answer slides up as the lead-in collapses, while the reply's held height keeps the chat above still. Use one of two techniques:
    - **Reserve the space.** Give what will appear its size up front (a placeholder of the result's size, a fixed height), then fade the content in.
    - **Replace in place.** The waiting element holds the exact spot. When it finishes, the next element appears in that same spot, starting at the same top and growing only downward. The dots give way to the answer, a status line gives way to the answer, and a card gives way to the dots this way.
 
@@ -28,7 +28,7 @@ These rules apply to every AI feature: chat, the help panel, page control, one-o
    - Never insert anything above what the person is reading.
    - The only movement is new content growing downward at the end, plus that one ease at the end of a turn. While the person is at the end of a chat, it scrolls to keep the newest words in view; once they scroll up to read, nothing moves.
 
-   Example: [`chat-reply.tsx` L33–L82](../assets/examples/apps/app/app/components/chat-reply.tsx#L33-L82), [`held-height.ts` L3–L35](../assets/examples/apps/app/app/lib/held-height.ts#L3-L35), [`chat.tsx` L192–L193](../assets/examples/apps/app/app/components/chat.tsx#L192-L193), [`chat.tsx` L360–L361](../assets/examples/apps/app/app/components/chat.tsx#L360-L361), [`ai-tasks.tsx` L60–L99](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L60-L99), [`ai-tasks.tsx` L135–L136](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L135-L136), [`ai-tasks.tsx` L254–L256](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L254-L256)
+   Example: [`chat-reply.tsx` L33–L82](../assets/examples/apps/app/app/components/chat-reply.tsx#L33-L82), [`held-height.ts` L3–L35](../assets/examples/apps/app/app/lib/held-height.ts#L3-L35), [`chat.tsx` L192–L193](../assets/examples/apps/app/app/components/chat.tsx#L192-L193), [`chat.tsx` L363–L364](../assets/examples/apps/app/app/components/chat.tsx#L363-L364), [`ai-tasks.tsx` L60–L99](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L60-L99), [`ai-tasks.tsx` L135–L136](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L135-L136), [`ai-tasks.tsx` L254–L256](../assets/examples/apps/app/app/routes/ai-tasks.tsx#L254-L256)
 
 4. **Gentle motion.** Elements that appear fade in over about 200 ms (the shared `APPEAR` class: `animate-in fade-in animation-duration-200`). Nothing jumps or slides across. `motion-reduce:animate-none` removes the motion for people who ask for less of it.
 
@@ -38,7 +38,7 @@ These rules apply to every AI feature: chat, the help panel, page control, one-o
 
 6. **Accessible and checked.** A polite live region announces progress, every icon button has a label, every target is at least 44 by 44 px (`size-11` on icon buttons), and reduced motion, light and dark mode and 390 px width are all checked ([Check the UI](#check-the-ui)).
 
-   Example: [`chat.tsx` L422–L430](../assets/examples/apps/app/app/components/chat.tsx#L422-L430)
+   Example: [`chat.tsx` L432–L440](../assets/examples/apps/app/app/components/chat.tsx#L432-L440)
 
 ## Setup
 
@@ -84,11 +84,11 @@ Every chat surface renders the one example chat component and keeps the behaviou
   - Once the chat is long enough to scroll, it ends 8 px above the composer: `pb-2` on the list, and no top padding on the composer's row. The newest words sit next to where the person types, and the history above stays in view.
   - Don't put `scrollAnchor` on the person's message. It pins each new message to the top with an empty spacer below, which leaves most of the screen empty. It also moves the whole transcript whenever the reply's height changes.
 
-  Example: [`chat.tsx` L313](../assets/examples/apps/app/app/components/chat.tsx#L313), [`chat.tsx` L316](../assets/examples/apps/app/app/components/chat.tsx#L316), [`chat.tsx` L420–L421](../assets/examples/apps/app/app/components/chat.tsx#L420-L421)
+  Example: [`chat.tsx` L313](../assets/examples/apps/app/app/components/chat.tsx#L313), [`chat.tsx` L316](../assets/examples/apps/app/app/components/chat.tsx#L316), [`chat.tsx` L430–L431](../assets/examples/apps/app/app/components/chat.tsx#L430-L431)
 
 - **Each message is one row, and a reply's row is keyed by the person's message before it.** It appears with the dots and stays in place from the first dot to the last word: the waiting state, the card, the answer and any notice all render in it. A past reply with nothing to show takes no space.
 
-  Example: [`chat.tsx` L194–L204](../assets/examples/apps/app/app/components/chat.tsx#L194-L204), [`chat.tsx` L346–L354](../assets/examples/apps/app/app/components/chat.tsx#L346-L354)
+  Example: [`chat.tsx` L194–L204](../assets/examples/apps/app/app/components/chat.tsx#L194-L204), [`chat.tsx` L349–L357](../assets/examples/apps/app/app/components/chat.tsx#L349-L357)
 
 - **The moment the user sends, three dots appear where the reply will be.** They rise and brighten in a wave. The reply's first words replace them in place. There's no separate "Thinking…" line. The server releases the text word by word ([chat.md](chat.md)), so the answer grows instead of appearing all at once.
 
@@ -96,9 +96,9 @@ Every chat surface renders the one example chat component and keeps the behaviou
 
 - **A plain answer shows only the answer.** Don't show reasoning.
 
-- **Lead-in text stays.** Models often write a lead-in line ("I'll check your todos.") before a lookup or action, and the prompt can't reliably stop it. Hiding it once the tool call arrives makes it flash and vanish. Text, once shown, never disappears. When a tool call follows, the text before it turns muted (`text-muted-foreground`, colour transition of about 300 ms) and stays above. The status line, card or dots appear below it, and the answer appears below in full colour.
+- **Lead-in text stays until the answer arrives.** Models often write a lead-in line ("I'll check your todos.") before a lookup or action, and the prompt can't reliably stop it. Hiding it when the tool call arrives makes it flash and vanish, so it stays while the tools run: the text before the tool call turns muted (`text-muted-foreground`, colour transition of about 300 ms), with the status line, card or dots below it. When the answer's first words arrive, the lead-in slides up and collapses (about 300 ms; it just goes under reduced motion), leaving only the answer in full colour. Only the latest text stays: a lead-in collapses once later text arrives, and collapsed text never comes back. Past replies show only that text. A reply stopped before its answer keeps its lead-in. Action cards never collapse.
 
-  Example: [`chat.tsx` L59–L68](../assets/examples/apps/app/app/components/chat.tsx#L59-L68), [`chat.tsx` L364–L374](../assets/examples/apps/app/app/components/chat.tsx#L364-L374)
+  Example: [`chat.tsx` L59–L68](../assets/examples/apps/app/app/components/chat.tsx#L59-L68), [`chat.tsx` L341–L344](../assets/examples/apps/app/app/components/chat.tsx#L341-L344), [`chat.tsx` L366–L385](../assets/examples/apps/app/app/components/chat.tsx#L366-L385)
 
 - **While a tool runs, the dots become one live status line:** a small spinner and a shimmering label in the user's words ("Checking your orders"), not the tool's name. The answer's first words replace it in place.
 
@@ -106,7 +106,7 @@ Every chat surface renders the one example chat component and keeps the behaviou
 
 - **Send turns into Stop while a reply runs.** A stopped reply keeps its text and a muted "Stopped" note.
 
-  Example: [`chat.tsx` L258–L261](../assets/examples/apps/app/app/components/chat.tsx#L258-L261), [`chat.tsx` L388](../assets/examples/apps/app/app/components/chat.tsx#L388)
+  Example: [`chat.tsx` L258–L261](../assets/examples/apps/app/app/components/chat.tsx#L258-L261), [`chat.tsx` L398](../assets/examples/apps/app/app/components/chat.tsx#L398)
 
 - **Any other problem shows as one inline notice with its recovery button.**
   - **The reply was interrupted**, with Retry: the reply ended without an answer, such as the step limit reached after a tool call.
@@ -114,13 +114,13 @@ Every chat surface renders the one example chat component and keeps the behaviou
   - A length notice covers a reply that ran out of output tokens.
   - **New chat** replaces Retry when the conversation no longer fits the model, and there's no Retry when AI isn't available to the organization.
 
-  Example: [`chat.tsx` L389–L408](../assets/examples/apps/app/app/components/chat.tsx#L389-L408), [`chat-reply.tsx` L109–L136](../assets/examples/apps/app/app/components/chat-reply.tsx#L109-L136), [`chat.tsx` L272–L284](../assets/examples/apps/app/app/components/chat.tsx#L272-L284), [`chat.tsx` L263–L270](../assets/examples/apps/app/app/components/chat.tsx#L263-L270)
+  Example: [`chat.tsx` L399–L418](../assets/examples/apps/app/app/components/chat.tsx#L399-L418), [`chat-reply.tsx` L109–L136](../assets/examples/apps/app/app/components/chat-reply.tsx#L109-L136), [`chat.tsx` L272–L284](../assets/examples/apps/app/app/components/chat.tsx#L272-L284), [`chat.tsx` L263–L270](../assets/examples/apps/app/app/components/chat.tsx#L263-L270)
 
 - **A cut-off reply keeps rendering as `partial`,** so its half-written links never become clickable ([Safe response](#safe-response-airesponse)).
 
 - **The composer starts one line tall:** `min-h-0` on the textarea removes the template's minimum height; its `field-sizing-content` grows it with the text, up to `max-h-40`. Enter sends, Shift+Enter adds a line, and typing with an input method never sends.
 
-  Example: [`chat.tsx` L438–L451](../assets/examples/apps/app/app/components/chat.tsx#L438-L451), [`chat.tsx` L458–L462](../assets/examples/apps/app/app/components/chat.tsx#L458-L462)
+  Example: [`chat.tsx` L448–L461](../assets/examples/apps/app/app/components/chat.tsx#L448-L461), [`chat.tsx` L468–L472](../assets/examples/apps/app/app/components/chat.tsx#L468-L472)
 
 - **Starter questions send on tap and leave the composer's text alone.**
 
@@ -128,7 +128,7 @@ Every chat surface renders the one example chat component and keeps the behaviou
 
 - **A polite live region announces progress to screen readers.**
 
-  Example: [`chat.tsx` L422–L430](../assets/examples/apps/app/app/components/chat.tsx#L422-L430)
+  Example: [`chat.tsx` L432–L440](../assets/examples/apps/app/app/components/chat.tsx#L432-L440)
 
 - **One session's history stays fast:** the example keeps it in memory, and `MessageScrollerItem` skips layout and paint for messages that are off screen (`content-visibility: auto`). A saved history that keeps growing loads older messages on demand instead ([chat.md](chat.md#long-or-saved-histories)).
 
@@ -146,7 +146,7 @@ An action the user must approve gets a card. An agent that works for a while sho
 
 - **The card renders inside the reply,** after the reply's text, in the same message row. The lead-in text, the card, the dots and the answer flow in one column with one spacing.
 
-  Example: [`chat.tsx` L358–L387](../assets/examples/apps/app/app/components/chat.tsx#L358-L387)
+  Example: [`chat.tsx` L361–L397](../assets/examples/apps/app/app/components/chat.tsx#L361-L397)
 
 - **The card shows only once the reply has finished complete,** not stopped or cut off ([page-control.md](page-control.md#key-points) says how the chat knows).
 
@@ -158,11 +158,11 @@ An action the user must approve gets a card. An agent that works for a while sho
 
 - **When a card or run settles, it goes away and the dots (or the answer) appear in its place** (replace in place, [core rule 3](#core-rules)). The reply keeps the card's height until the turn ends, so the dots and the answer fill the card's space instead of the chat jumping. The dots show until the reply says what happened. An approval tool gets no `TOOL_STATUS` entry: the card covers it, then the dots.
 
-  Example: [`chat.tsx` L177–L179](../assets/examples/apps/app/app/components/chat.tsx#L177-L179), [`chat.tsx` L192–L193](../assets/examples/apps/app/app/components/chat.tsx#L192-L193), [`chat.tsx` L387](../assets/examples/apps/app/app/components/chat.tsx#L387)
+  Example: [`chat.tsx` L177–L179](../assets/examples/apps/app/app/components/chat.tsx#L177-L179), [`chat.tsx` L192–L193](../assets/examples/apps/app/app/components/chat.tsx#L192-L193), [`chat.tsx` L397](../assets/examples/apps/app/app/components/chat.tsx#L397)
 
 - **Send, Retry and New chat are disabled while a card waits or a run is active,** and until an approved action has its result.
 
-  Example: [`chat.tsx` L189–L190](../assets/examples/apps/app/app/components/chat.tsx#L189-L190), [`chat.tsx` L460](../assets/examples/apps/app/app/components/chat.tsx#L460)
+  Example: [`chat.tsx` L189–L190](../assets/examples/apps/app/app/components/chat.tsx#L189-L190), [`chat.tsx` L470](../assets/examples/apps/app/app/components/chat.tsx#L470)
 
 - **The support request card** has its own labels and one extra line under a stopped reply: see [support-chat.md](support-chat.md#approval-in-the-page). It uses the same frame as the page-control card.
 
