@@ -44,7 +44,7 @@ instructions: `${chatInstructions} When the user asks you to do something in the
 
 **Chat component:**
 
-- Show the approval card only when the reply finished complete (`status === "ready"` and no `unfinished` mark, so not stopped or cut off): an outlined `Item` from the template with the instruction as plain text, exactly as it will run, plus Approve and Cancel. Put the text in a `<p className="whitespace-pre-wrap wrap-anywhere text-sm">` inside `ItemContent`, never in `ItemDescription`, which cuts it to two lines.
+- Show the approval card only when the reply finished complete (`status === "ready"` and no `unfinished` mark, so not stopped or cut off): an outlined `Item` from the template with the instruction as plain text, exactly as it will run, plus Approve and Cancel. Put the text in a `<p className="whitespace-pre-wrap wrap-anywhere text-sm">` inside `ItemContent`, never in `ItemDescription`, which cuts it to two lines. Put the buttons on their own row below the text, in `<ItemFooter className="justify-end">` with Cancel first and the confirm button last, never in `ItemActions`, which sits beside the text and squeezes it into a narrow column.
 - Render the card, and later the widget, as its own `MessageScrollerItem` after the messages, where the dots show. The reply has no answer text yet, so its own row isn't drawn.
 - Give buttons only to the first unsettled call in the latest reply. The rest wait their turn, so two runs never overlap.
 - Settle each call exactly once, so a quick Cancel then Approve can't do both.
