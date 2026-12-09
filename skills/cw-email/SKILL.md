@@ -12,7 +12,7 @@ Send transactional email through the CW Agents outbound email feature. The brows
 - Send exactly `{ to, subject, html, text }`: one recipient address (up to 254 characters), a subject (1–998 characters) and both body versions. The endpoint accepts no attachments, cc/bcc, reply-to, from or templates. Max request: 1 MiB.
 - Name the app in the body: the sender is always “Customware AI” <support@customware.ai> and can't be changed.
 - Send only transactional messages. Never send bulk mail, marketing or digests to all users, or retry in a loop.
-- Give each logical email one `Idempotency-Key` of 1–128 ASCII letters, digits, `-` or `_`, made from the durable record that email belongs to, such as a UUID row ID; hash an ID that can contain other characters. For 90 days the same key and body never send twice: the gateway reads back the saved result. The same key with a different body is refused. A new key is a new email. Never reuse a key after 90 days, or for an email first tried on the old v1 endpoint.
+- Give each logical email one `Idempotency-Key` of 1–128 ASCII letters, digits, `-` or `_`, made from the durable record that email belongs to, such as a UUID row ID; hash an ID that can contain other characters. For 90 days the same key and body never send twice: the gateway reads back the saved result. The same key with a different body is refused. A new key is a new email. Never reuse a key after 90 days.
 - On failure, log the status, the error code and the `x-request-id` response header to trace the send. Never log the email body or the rest of the gateway's response; content can contain reset links.
 
 ## Send from the server
