@@ -1,45 +1,34 @@
 import { AI_NOT_AVAILABLE, AI_TEXT_TOO_LONG } from "@cw/shared/ai-errors";
 import { AI_EMAIL_LIMIT, AI_PROMPT_LIMIT } from "@cw/shared/ai-limits";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactElement } from "react";
 
-import { Image } from "~/components/ai-elements/image";
-import {
-  PromptInput,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-} from "~/components/ai-elements/prompt-input";
-import { Shimmer } from "~/components/ai-elements/shimmer";
 import { AiResponse } from "~/components/ai-response";
+import { Button } from "~/components/ui/button";
+import { Label } from "~/components/ui/label";
+import { Spinner } from "~/components/ui/spinner";
+import { Textarea } from "~/components/ui/textarea";
 import { trpc } from "~/lib/trpc";
 
 const SAMPLE_EMAIL =
   "Hi, I’m Alex Example (alex@example.com). I was charged twice for test order TEST-0001. Could you correct the invoice today?";
 
-/** A submit button that shows the pending state of its own action. */
-function Submit({
+/** A button that shows its own action's pending state. */
+function ActionButton({
   pending,
-  disabled,
   children,
-  onClick,
-}: {
-  pending: boolean;
-  disabled: boolean;
-  children: ReactNode;
-  onClick?: () => void;
-}): ReactElement {
+  ...props
+}: ComponentProps<typeof Button> & { pending: boolean }): ReactElement {
   return (
-    <PromptInputSubmit
-      type={onClick ? "button" : "submit"}
-      aria-label={undefined}
-      className="min-h-11"
-      size="sm"
-      variant={onClick ? "outline" : "default"}
-      disabled={disabled || pending}
-      onClick={onClick}
-    >
-      {pending ? <Shimmer>Working…</Shimmer> : children}
-    </PromptInputSubmit>
+    <Button className="min-h-11" size="sm" {...props}>
+      {pending ? (
+        <>
+          <Spinner className="motion-reduce:animate-none" />
+          <span className="shimmer">Working…</span>
+        </>
+      ) : (
+        children
+      )}
+    </Button>
   );
 }
 
@@ -74,49 +63,54 @@ function EmailTools(): ReactElement {
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <h2 className="text-lg font-semibold">Email analysis</h2>
-      <label htmlFor="ai-email" className="text-sm font-medium">
-        Email
-      </label>
-      <PromptInput
-        onSubmit={({ text }) => {
-          if (!disabled) classify.mutate({ email: text.trim() });
+      <Label htmlFor="ai-email">Email</Label>
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!disabled) classify.mutate({ email: email.trim() });
         }}
       >
-        <PromptInputTextarea
+        <Textarea
           id="ai-email"
           rows={3}
           maxLength={AI_EMAIL_LIMIT}
-          submitOnEnter={false}
           value={email}
           onChange={(event) => setEmail(event.currentTarget.value)}
         />
-        <PromptInputFooter className="flex-wrap justify-start gap-2">
-          <Submit pending={classify.isPending} disabled={disabled}>
+        <div className="flex flex-wrap gap-2">
+          <ActionButton type="submit" pending={classify.isPending} disabled={disabled}>
             Classify email
-          </Submit>
-          <Submit
+          </ActionButton>
+          <ActionButton
+            type="button"
+            variant="outline"
             pending={extract.isPending}
             disabled={disabled}
             onClick={() => extract.mutate({ email: email.trim() })}
           >
             Extract fields
-          </Submit>
-          <Submit
+          </ActionButton>
+          <ActionButton
+            type="button"
+            variant="outline"
             pending={write.isPending && write.variables.task === "summary"}
             disabled={disabled}
             onClick={() => write.mutate({ email: email.trim(), task: "summary" })}
           >
             Summarize
-          </Submit>
-          <Submit
+          </ActionButton>
+          <ActionButton
+            type="button"
+            variant="outline"
             pending={write.isPending && write.variables.task === "draft"}
             disabled={disabled}
             onClick={() => write.mutate({ email: email.trim(), task: "draft" })}
           >
             Draft reply
-          </Submit>
-        </PromptInputFooter>
-      </PromptInput>
+          </ActionButton>
+        </div>
+      </form>
       <Failure error={error} />
       {classify.data && (
         <output className="text-sm">
@@ -162,37 +156,36 @@ function EmailTools(): ReactElement {
 function ImageTool(): ReactElement {
   const [prompt, setPrompt] = useState("");
   const image = trpc.ai.image.useMutation();
+  const text = prompt.trim();
+  const disabled = !text || image.isPending;
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <h2 className="text-lg font-semibold">Image generation</h2>
-      <label htmlFor="ai-image-prompt" className="text-sm font-medium">
-        Image prompt
-      </label>
-      <PromptInput
-        onSubmit={({ text }) => {
-          if (!image.isPending) image.mutate({ prompt: text.trim() });
+      <Label htmlFor="ai-image-prompt">Image prompt</Label>
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!disabled) image.mutate({ prompt: text });
         }}
       >
-        <PromptInputTextarea
+        <Textarea
           id="ai-image-prompt"
           rows={3}
           maxLength={AI_PROMPT_LIMIT}
-          submitOnEnter={false}
           value={prompt}
           onChange={(event) => setPrompt(event.currentTarget.value)}
         />
-        <PromptInputFooter className="justify-start">
-          <Submit pending={image.isPending} disabled={!prompt.trim()}>
-            Generate image
-          </Submit>
-        </PromptInputFooter>
-      </PromptInput>
+        <ActionButton type="submit" pending={image.isPending} disabled={disabled}>
+          Generate image
+        </ActionButton>
+      </form>
       <Failure error={image.error} />
       {image.data && (
-        <Image
-          className="max-h-96 rounded-lg object-contain"
+        <img
+          src={`data:${image.data.mediaType};base64,${image.data.base64}`}
           alt={image.variables.prompt}
-          {...image.data}
+          className="max-h-96 rounded-lg object-contain"
         />
       )}
     </section>

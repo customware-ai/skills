@@ -1,18 +1,16 @@
 # Streaming chat
 
-**What:** a chat whose replies stream in, shown as a page or a docked panel, built from AI Elements, with Stop, safe Markdown, and an optional read-only tool over the app's data.
+**What:** a chat whose replies stream in, shown as a page or a docked panel, built from the template's shadcn chat components, with Stop, safe Markdown, and an optional read-only tool over the app's data.
 
 **Why this shape:**
 
 - The reply streams over one dedicated Hono route (`streamText(...).toUIMessageStreamResponse()`), read by `useChat` from `@ai-sdk/react`. tRPC doesn't carry the AI SDK stream format; the rest of the app stays on tRPC.
-- The AI SDK carries the conversation end to end: `useChat` sends its UI messages intact, and the server only validates and converts them for the model. Lookups, their results and reasoning stay in the history, so follow-up questions work and each turn resends the same prefix for the provider's prompt cache. Don't rebuild, trim or re-shape messages in between; hide the text written before a lookup only when drawing the reply.
+- The AI SDK carries the conversation end to end: `useChat` sends its UI messages intact, and the server only validates and converts them for the model. Lookups, their results and reasoning stay in the history, so follow-up questions work and each turn resends the same prefix for the provider's prompt cache. Don't rebuild, trim or re-shape messages in between; hide the text written before a tool call only when drawing the reply.
 - The gateway is only a proxy for the key and usage. The OpenRouter provider talks to it as it would to OpenRouter.
 
 The example files in [`assets/examples/`](../assets/examples/) mirror the app's paths. Copy their structure; rename the tool, prompts and copy for the app.
 
-**Packages** (pin exactly; these versions were verified together):
-- Root runtime: `ai@7.0.177` (shared catalog) and `@openrouter/ai-sdk-provider@3.1.0`.
-- App workspace: `@ai-sdk/react@4.0.181`, plus the packages the AI Elements installer adds (see Client).
+**Packages:** install the pinned versions from [ui.md](ui.md#install).
 
 ## Server
 
@@ -32,11 +30,11 @@ export const AI_TEXT_TOO_LONG = "This text is too long for the AI. Shorten it an
 
 - The tool calls the app's existing service and query: allowlisted inputs, parameterized, with a row limit.
 - It returns only fields the user may see, because tool results stream to the browser.
-- The typed outcome lets the UI tell success from failure. Nothing found, such as an unknown name or an empty list, is a successful lookup, not a failure.
+- The typed outcome lets the model tell success from failure. Nothing found, such as an unknown name or an empty list, is a successful lookup, not a failure.
 - The system prompt makes replies read like a person answering: no "Let me check…" lines, no internal names (organization, project ID, tool names), only the answer and what it rests on.
 - `stopWhen` bounds the steps, and `timeout` bounds the whole reply.
 - `experimental_download` returns `null` for every file, so the server never fetches a URL the browser put in the history.
-- The browser can edit the history it sends, but that only changes its own conversation. `safeValidateUIMessages` checks each registered tool's parts against its `inputSchema` and `outputSchema`, so give every tool both. It can't prove a result is real, so each tool checks the caller's access itself when the app has users.
+- In a read-only chat, the browser can edit the history it sends, but that only changes its own conversation. A tool that writes follows [support-chat.md](support-chat.md). `safeValidateUIMessages` checks each registered tool's parts against its `inputSchema` and `outputSchema`, so give every tool both. It can't prove a result is real, so each tool checks the caller's access itself when the app has users.
 - Reasoning streams to the browser with the reply so it can come back in the history. The page doesn't show it, but anyone can read it in the network tab: keep secrets out of the system prompt.
 
 Example: [`apps/api/src/services/chat.ts`](../assets/examples/apps/api/src/services/chat.ts). Read it before writing this file, then adapt it to the app.
@@ -80,21 +78,40 @@ chat.post(
 
 ## Client
 
-First complete [ui.md](ui.md): AI Elements installed and `AiResponse` in place.
+First complete [ui.md](ui.md): packages installed and `AiResponse` in place.
 
 ### The chat: `apps/app/app/components/chat.tsx`
 
-Example: [`apps/app/app/components/chat.tsx`](../assets/examples/apps/app/app/components/chat.tsx). Every chat surface renders this one component: change only the tool, its lookup line, the starters and the copy, and keep the behaviours below. A hand-written chat loses them. It fills a height-bounded flex column.
+Example: [`apps/app/app/components/chat.tsx`](../assets/examples/apps/app/app/components/chat.tsx). Every chat surface renders this one component: change only the tools, their status labels in `TOOL_STATUS`, the starters and the copy, and keep the behaviours below. A hand-written chat loses them. It fills a height-bounded flex column. Support requests ([support-chat.md](support-chat.md)) and page control ([page-control.md](page-control.md)) extend it with cards and [continuing after an action](#continuing-after-an-action).
 
 It must keep these behaviours:
 
+- The look rules in [ui.md](ui.md#look).
+- Enter sends, Shift+Enter adds a line, and typing with an input method never sends. Starter questions send on tap and leave the composer's text alone.
 - Send turns into Stop while a reply streams; **Stopped** marks a reply the user cut off.
-- **The reply was interrupted**, with Retry, covers a stream that ended without finishing (a timeout or dropped connection). The SDK reports that as a normal finish, so check `finishReason`.
+- **The reply was interrupted**, with Retry, covers a reply that ended without an answer: a timeout, a dropped connection, or the step limit reached after a tool call. The SDK reports these as a normal finish, so the example checks for answer text, not only `finishReason`.
 - A length notice covers a reply that ran out of output tokens.
-- Starter questions send on tap.
+- A cut-off reply keeps rendering as `partial`, so its half-written links never become clickable.
 - A polite live region announces progress to screen readers.
-- A lookup shows as one muted line above the answer, and text written before the lookup is hidden.
-- **New chat** replaces Retry when the conversation no longer fits the model.
+- **New chat** replaces Retry when the conversation no longer fits the model, and there's no Retry when AI isn't available to the organization.
+
+### Continuing after an action
+
+An approval card or a page action ends the reply. Once the user answers, the chat continues by itself through `useChat`'s `sendAutomaticallyWhen`. Continue each settled step once: a continuation that fails before it starts a new step, such as a timeout, leaves the same step settled, and the SDK would send it again in a loop. After a failed continuation, Retry with `sendMessage()`, which continues from the recorded answer. `regenerate()` drops the whole reply, so the model would propose the action again.
+
+```tsx
+const continued = useRef(new Set<string>());
+
+// In useChat's options. actionSettled is the feature's check, or both checks joined with ||.
+sendAutomaticallyWhen: ({ messages }) => {
+  const last = messages.at(-1);
+  if (!last || !actionSettled({ messages })) return false;
+  const step = `${last.id}:${last.parts.length}`;
+  if (continued.current.has(step)) return false;
+  continued.current.add(step);
+  return true;
+},
+```
 
 ### Where it shows
 
@@ -103,7 +120,7 @@ It must keep these behaviours:
 
 ### Long or saved histories
 
-The example doesn't save conversations; the browser holds the whole history, and the gateway compresses it when it outgrows the model's context window. When the app saves conversations, follow the AI SDK's message persistence pattern: the browser sends only the new message, and the server loads the history and passes the loaded history as `originalMessages` to `toUIMessageStreamResponse` and saves `messages` from its `onEnd`, and Retry must replace the last reply on the server. When a transcript can grow past about 50 messages, render only the messages on screen with `@tanstack/react-virtual@3.14.26` inside `ConversationContent`, and keep auto-scroll to the newest reply. Streamdown keeps each reply cheap to draw, but a long list still slows the page.
+The example doesn't save conversations; the browser holds the whole history, and the gateway compresses it when it outgrows the model's context window. When the app saves conversations, follow the AI SDK's message persistence pattern: the browser sends only the new message, and the server loads the history and passes the loaded history as `originalMessages` to `toUIMessageStreamResponse` and saves `messages` from its `onEnd`, and Retry must replace the last reply on the server. `MessageScrollerItem` skips layout and paint for messages that are off screen (`content-visibility: auto`).
 
 ## Wiring checklist
 

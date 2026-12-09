@@ -91,7 +91,7 @@ ai: t.router({
 
 ## Client
 
-First complete [ui.md](ui.md): AI Elements installed and `AiResponse` in place. Use real textareas for prompts, Shimmer on pending actions and Image for the server's raster payload. Keep structured fields and decisions in semantic HTML. Mount this page as a lazy route in `apps/app/app/routes.ts`.
+First complete the [UI setup](ui.md#install) the page needs. Keep structured fields and decisions in semantic HTML. Mount this page as a lazy route in `apps/app/app/routes.ts`.
 
 Example: [`apps/app/app/routes/ai-tasks.tsx`](../assets/examples/apps/app/app/routes/ai-tasks.tsx). Read it before writing this file, then adapt it to the app.
 

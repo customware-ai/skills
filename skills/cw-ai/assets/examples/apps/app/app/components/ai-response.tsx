@@ -1,27 +1,15 @@
-import { lazy, Suspense, type ReactElement } from "react";
+import { lazy, Suspense, type ComponentProps, type ReactElement } from "react";
 
-import { Shimmer } from "~/components/ai-elements/shimmer";
+// Keep Streamdown out of the app's first bundle, but start loading it as soon as an AI screen loads,
+// so the first reply doesn't flash as raw Markdown.
+const markdown = import("~/components/ai-response-markdown");
+const SafeMarkdown = lazy(() => markdown);
 
-// Keep Streamdown out of the initial app and chat route until there is an AI response.
-const SafeMessageResponse = lazy(() => import("~/components/ai-response-markdown"));
-
-type AiResponseProps = {
-  text: string;
-  partial?: boolean;
-  isAnimating?: boolean;
-};
-
-/** Renders an AI response without loading its Markdown renderer before it is needed. */
-export function AiResponse(props: AiResponseProps): ReactElement {
+/** Renders AI-written text safely; shows it as plain text while the renderer loads. */
+export function AiResponse(props: ComponentProps<typeof SafeMarkdown>): ReactElement {
   return (
-    <Suspense
-      fallback={
-        <output>
-          <Shimmer>Formatting reply…</Shimmer>
-        </output>
-      }
-    >
-      <SafeMessageResponse {...props} />
+    <Suspense fallback={<p className="whitespace-pre-wrap wrap-anywhere">{props.text}</p>}>
+      <SafeMarkdown {...props} />
     </Suspense>
   );
 }

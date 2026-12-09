@@ -1,7 +1,5 @@
 import type { ReactElement } from "react";
-import { defaultRehypePlugins } from "streamdown";
-
-import { MessageResponse } from "~/components/ai-elements/message";
+import { defaultRehypePlugins, Streamdown } from "streamdown";
 
 const BLOCKED_ELEMENTS = ["img"];
 const PARTIAL_BLOCKED_ELEMENTS = ["img", "a"];
@@ -12,7 +10,7 @@ const REHYPE_PLUGINS = Object.entries(defaultRehypePlugins)
   .map(([, plugin]) => plugin);
 
 /** Applies the same HTML, image and link policy to all model-written text. */
-export default function SafeMessageResponse({
+export default function SafeMarkdown({
   text,
   partial = false,
   isAnimating = false,
@@ -22,8 +20,8 @@ export default function SafeMessageResponse({
   isAnimating?: boolean;
 }): ReactElement {
   return (
-    <MessageResponse
-      className="min-w-0 max-w-full [overflow-wrap:anywhere]"
+    <Streamdown
+      className="min-w-0 max-w-full wrap-anywhere [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
       mode={partial ? "streaming" : "static"}
       isAnimating={isAnimating}
       skipHtml
@@ -33,6 +31,6 @@ export default function SafeMessageResponse({
       rehypePlugins={REHYPE_PLUGINS}
     >
       {text}
-    </MessageResponse>
+    </Streamdown>
   );
 }

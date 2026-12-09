@@ -7,17 +7,19 @@ This file covers the key points and the traps found in testing, not the whole AP
 ## How it fits together
 
 1. The docked help chat from [chat.md](chat.md) gets an `operatePage` tool with no `execute`.
-2. The user approves the instruction on a card. The browser runs it with [`apps/app/app/lib/operate-page.ts`](../assets/examples/apps/app/app/lib/operate-page.ts), and the result goes back with `addToolOutput`. The chat then continues on its own so the model can report what happened. Continue only after a page action: the SDK's own check also passes after a step of server lookups, so a reply that ends at the step limit would loop.
+2. The user approves the instruction on a card. The browser runs it with [`apps/app/app/lib/operate-page.ts`](../assets/examples/apps/app/app/lib/operate-page.ts), and the result goes back with `addToolOutput`. The chat then continues on its own so the model can report what happened ([continuing after an action](chat.md#continuing-after-an-action)), with this check. Continue only after a page action: the SDK's own check also passes after a step of server lookups, so a reply that ends at the step limit would loop.
 
    ```ts
-   sendAutomaticallyWhen: ({ messages }) => {
+   /** True once the latest step's page actions are settled. */
+   function pageActionSettled({ messages }: { messages: ChatMessage[] }): boolean {
      const parts = messages.at(-1)?.parts ?? [];
-     const lastStep = parts.slice(parts.findLastIndex((part) => part.type === "step-start") + 1);
+     const stepStart = parts.reduce((start, part, index) => (part.type === "step-start" ? index + 1 : start), 0);
+     const lastStep = parts.slice(stepStart);
      return (
        lastStep.some((part) => part.type === "tool-operatePage") &&
        lastAssistantMessageIsCompleteWithToolCalls({ messages })
      );
-   },
+   }
    ```
 3. PageAgent calls the app's own route, [`apps/api/src/routes/page-agent.ts`](../assets/examples/apps/api/src/routes/page-agent.ts). The route sets the model and limits and forwards through `gatewayJson`, so the key stays on the server. Mount it with `app.route("/api/page-agent", pageAgent)` behind the app's auth and a per-user rate limit, and add it to the Vite dev proxy next to `/api/chat`.
 
@@ -36,37 +38,40 @@ operatePage: tool({
   // No execute: the browser runs it after the user approves.
 }),
 
-// In streamText, per request:
-instructions: `${INSTRUCTIONS} When the user asks you to do something in the app, call operatePage. After it returns, say what happened: a cancelled task didn't run, and a stopped or failed one may be partly done. Today is ${new Date().toLocaleDateString("en-US", { dateStyle: "full" })}.`,
+// In streamText, per request, after the chat's existing instructions (chatInstructions):
+instructions: `${chatInstructions} When the user asks you to do something in the app, call operatePage. After it returns, say what happened: a cancelled task didn't run, and a stopped or failed one may be partly done. Today is ${new Date().toLocaleDateString("en-US", { dateStyle: "full" })}.`,
 ```
 
 **Chat component:**
 
-- Show the card only when the reply has finished (`status === "ready"`). Render the instruction with `AiResponse`; it's model-written.
+- Show the approval card only when the reply finished complete (`status === "ready"` and no `unfinished` mark, so not stopped or cut off): an outlined `Item` from the template with the instruction as plain text, exactly as it will run, plus Approve and Cancel. Put the text in a `<p className="whitespace-pre-wrap wrap-anywhere text-sm">` inside `ItemContent`, never in `ItemDescription`, which cuts it to two lines.
+- Render the card, and later the widget, as its own `MessageScrollerItem` after the messages, where the dots show. The reply has no answer text yet, so its own row isn't drawn.
 - Give buttons only to the first unsettled call in the latest reply. The rest wait their turn, so two runs never overlap.
 - Settle each call exactly once, so a quick Cancel then Approve can't do both.
-- While it runs, replace the buttons with "Working on the page…" and a Stop button that aborts it.
-- Block Send, Retry and New chat while a card waits or a run is active. Show the outcome as a fixed muted label, like a lookup.
-- If the reply after a page action fails, Retry with `sendMessage()`, which continues from the recorded result. `regenerate()` drops the whole reply, so the model forgets the action and could repeat it.
+- While it runs, the card becomes a small widget: a `Spinner`, a shimmering "Working on the page…" and a Stop button that aborts it.
+- Once a call is settled, its card or widget goes away. The chat's three dots show until the reply says what happened, so don't add `operatePage` to `TOOL_STATUS`.
+- Block Send, Retry and New chat while a card waits or a run is active.
 
 ```tsx
 const decided = useRef(new Set<string>());
 const [running, setRunning] = useState<{ id: string; controller: AbortController }>();
 
-/** Settles a call once: Cancel at once, Approve when the run ends. */
-function decide(toolCallId: string, instruction?: string): void {
+type Decision = { approved: false } | { approved: true; instruction: string };
+
+/** Settles a call once: Cancel at once, Approve when the run ends. The run holds until its result is recorded. */
+function decide(toolCallId: string, decision: Decision): void {
   if (decided.current.has(toolCallId)) return;
   decided.current.add(toolCallId);
-  if (instruction === undefined) {
-    const output = { success: false, message: "The user cancelled it." };
-    void runChatAction(() => addToolOutput({ tool: "operatePage", toolCallId, output }));
-    return;
-  }
   const controller = new AbortController();
-  setRunning({ id: toolCallId, controller });
-  void operatePage(instruction, controller.signal).then((output) => {
+  if (decision.approved) setRunning({ id: toolCallId, controller });
+  const result = decision.approved
+    ? operatePage(decision.instruction, controller.signal)
+    : Promise.resolve({ success: false, message: "The user cancelled it." });
+  void result.then(async (output) => {
+    await runChatAction(async () => {
+      await addToolOutput({ tool: "operatePage", toolCallId, output });
+    });
     setRunning(undefined);
-    return runChatAction(() => addToolOutput({ tool: "operatePage", toolCallId, output }));
   });
 }
 ```
@@ -90,6 +95,7 @@ function decide(toolCallId: string, instruction?: string): void {
 - **Stop isn't instant:** an action already under way, such as a click waiting on its pointer animation, can still land about 0.4 s after Stop. That's why the chat says a stopped task may be partly done.
 - **Full page loads end a run:** it lives in the page's memory, so it works across the single-page app's own navigation only.
 - **Speed and cost:** each step is one model call with about 4,000 prompt tokens. With `meta/muse-ember` at `medium` reasoning, a form takes 7–10 steps, 30–50 s and about $0.003. That setup passed 10 of 10 test tasks, including an 8-field form, a filter, settings and a cancel; lower efforts weren't tested.
+- **Forced tool calls:** PageAgent sends `tool_choice: "required"`. `meta/muse-ember-1.1:free` rejects it with 400 while `meta/muse-ember` accepts it (measured December 2026), so keep the page route on `meta/muse-ember`.
 - **Model name:** keep PageAgent's `model` option neutral. For names it knows, such as GPT, Claude, Gemini or Qwen, it adds or removes request fields.
 
 ## Verify

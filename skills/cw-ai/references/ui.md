@@ -1,88 +1,53 @@
-# AI screens: AI Elements and the safe response
+# AI screens: components, look and the safe response
 
 Do this once per app, before building any AI screen (chat, summaries, drafts, images). Then follow [chat.md](chat.md) or [tasks.md](tasks.md).
 
-**Rules:**
+## Components
 
-- Every AI screen uses AI Elements, so it matches the template's theme and handles streaming, scrolling and half-written Markdown.
-- All AI-written text renders only through `AiResponse` below. It drops raw HTML, images and half-written links, which model output can't be trusted with.
-- If the install or `pnpm run check` fails, fix the cause. Never fall back to plain template components or a bare `Streamdown`.
+The template already ships shadcn's chat components, built on Base UI like the rest of its UI. Use them; don't install another chat kit or hand-roll what they cover. The [example chat](../assets/examples/apps/app/app/components/chat.tsx) composes them: `MessageScroller*` for the list, `Message` and `Bubble` for messages, `InputGroup*` for the composer, `Empty` for starters, and `Spinner` with the `shimmer` class for a running status. Approval cards use `Item`.
 
-Keep AI pages as lazy routes; `AiResponse` also defers Streamdown until there is model output.
-
-| Need | Element |
-| --- | --- |
-| Message list that sticks to the newest reply, with a jump-to-bottom button and an empty state | `Conversation`, `ConversationContent`, `ConversationScrollButton`, `ConversationEmptyState` |
-| One message, with Retry or Copy | `Message`, `MessageContent`, `MessageActions`, `MessageAction` |
-| Any AI-written text, in chat or anywhere else | `AiResponse` (below), which wraps `MessageResponse` (Streamdown) |
-| Input box whose send button becomes Stop while a reply streams | `PromptInput`, `PromptInputTextarea`, `PromptInputSubmit` with `status` and `onStop` |
-| Waiting for the first words | `Shimmer` |
-| Starter questions | `Suggestions`, `Suggestion` |
-| Generated image | `Image` |
-
-Streamdown repairs half-written Markdown while a reply streams and redraws only the block still being written, so long replies stay fast.
+`shimmer` is a Tailwind utility from `shadcn/tailwind.css`, which `app.css` already imports: `<span className="shimmer">Checking your orders</span>`. It sweeps a highlight across the text's own colour, so it works in light and dark mode, and it stops by itself under reduced motion.
 
 ## Look
 
-Mirror the [AI Elements chatbot example](https://elements.ai-sdk.dev/examples/chatbot). Its defaults already look right:
+These are the rules every chat follows. The example chat covers the reply; [support-chat.md](support-chat.md) and [page-control.md](page-control.md) add the cards.
 
-- Keep `Message` and `MessageContent` styling as generated: the user's message is a bubble on the right, the reply is plain text on the left. No role labels ("You", "Assistant"), no extra borders or cards around the conversation.
-- Each reply ends with the answer. Anything about how the answer was found, such as a lookup, goes above the text as one muted line ("Looked up todos"). Don't use `Tool`: its status badge and expand arrow read as an error card.
-- Show only the text written after a reply's last lookup. Models often write a "checking…" line before calling a tool, and the prompt can't reliably stop it.
-- A chat inside an existing app, such as a help chat, opens as a docked panel on the right, at least 420px wide on desktop and full screen on phones. The page beside it stays sharp and usable, because people read their data while they ask about it. Build it as a plain fixed `aside`, not `Sheet` or `Dialog`: those are modal, so they blur the page and block clicks on it. On desktop the page makes room while the panel is open (the layout's main area gets the panel's width as right padding), so nothing hides under it.
-- The button that opens the panel hides while it's open, and the panel's header has the close button. A floating button left on screen covers the chat's Send and Stop.
+- **The user's message is a bubble on the right; the reply is plain text on the left.** `Bubble variant="muted"` for the user, no bubble, card or border around the reply's text. No role labels ("You", "Assistant") and no avatars.
+- **The moment the user sends, three dots appear where the reply will be.** The reply's first words replace them in place. There's no separate "Thinking…" line.
+- **A plain answer shows only the answer.** Don't show reasoning, and don't leave a line about a lookup above the reply.
+- **While a tool runs, the dots become one live status line:** a small spinner and a shimmering label in the user's words ("Checking your orders"), not the tool's name. It stays until the reply's text arrives and then disappears.
+- **An action the user must approve gets a card; an agent that works for a while gets a small widget.** For example, page control shows an approval card, then "Working on the page…" with a Stop button while it runs. Once the action settles, the widget goes away, the dots show again, and the reply says what happened. While a card waits or an action runs or has no result yet, Send, Retry and New chat are blocked.
+- **Hide text written before a tool call.** Models often write "Let me check…" before calling a tool, and the prompt can't reliably stop it. Show only the text after the reply's last tool call.
+- **Send turns into Stop while a reply runs.** A stopped reply keeps its text and a muted "Stopped" note. Any other problem shows as one inline notice with its recovery button ([chat.md](chat.md#client)).
+- **Respect reduced motion** (`motion-reduce:animate-none` on dots and spinners), label every icon button, make every target at least 44 by 44 px (`size-11` on icon buttons), and check light, dark and 390px width.
+- **A chat inside an existing app, such as a help chat, opens as a docked panel on the right,** at least 420px wide on desktop and full screen on phones. The page beside it stays sharp and usable, because people read their data while they ask about it. Build it as a plain fixed `aside`, not `Sheet` or `Dialog`: those are modal, so they blur the page and block clicks on it. On desktop the page makes room while the panel is open (the layout's main area gets the panel's width as right padding), so nothing hides under it.
+- **The button that opens the panel hides while it's open,** and the panel's header has the close button. A floating button left on screen covers the chat's Send and Stop.
 
-## Install and adapt
+## Install
 
-Use pnpm only. The template already pins shadcn at 4.23.0; the installer writes under `apps/app/components` before moving the files under `app/components`.
+Use pnpm only. From the template root:
 
 ```sh
-# From the template root
-pnpm install --frozen-lockfile
+# Every AI feature: the server's gateway module uses both.
 pnpm add -w -E @openrouter/ai-sdk-provider@3.1.0
 pnpm add -w -E ai@7.0.177 --save-catalog-name default
+# A chat:
 pnpm --filter @cw/app add -E ai@7.0.177 --save-catalog-name default
 pnpm --filter @cw/app add -E @ai-sdk/react@4.0.181
-
-# Use the template's already-pinned shadcn 4.23.0 via pnpm.
-cd apps/app
-# `yes n` answers No to every overwrite prompt, so the template's Base Nova components stay and the command never waits for input.
-yes n | pnpm exec shadcn add -y \
-  https://elements.ai-sdk.dev/api/registry/conversation.json \
-  https://elements.ai-sdk.dev/api/registry/message.json \
-  https://elements.ai-sdk.dev/api/registry/prompt-input.json \
-  https://elements.ai-sdk.dev/api/registry/shimmer.json \
-  https://elements.ai-sdk.dev/api/registry/suggestion.json \
-  https://elements.ai-sdk.dev/api/registry/image.json
-mv components/ai-elements app/components/
-rmdir components
-cd ../..
-
-# Remove only the add-ons the installer added; pnpm refuses names that aren't direct dependencies.
-for p in @streamdown/code @streamdown/math @streamdown/mermaid @streamdown/cjk nanoid shiki; do
-  if grep -q "\"$p\"" apps/app/package.json; then pnpm --filter @cw/app remove "$p"; fi
-done
-pnpm --filter @cw/app add -E streamdown@2.8.0 motion@14.14.0 use-stick-to-bottom@1.1.6
-# Upgrading the old reference? Also remove direct react-markdown, remark-gfm, and remend.
-pnpm install --frozen-lockfile
+# Any screen that shows model-written prose:
+pnpm --filter @cw/app add -E streamdown@2.8.0
 ```
 
-The generated files fail `pnpm run check` with about 140 errors. Fix them in place; don't replace them with hand-written stand-ins, because the generated markup carries the template's theme and the behaviour below. When done, the components must:
+With Streamdown, import `"streamdown/styles.css"` in `apps/app/app/app.css` after the existing imports and add `@source "../node_modules/streamdown/dist";` so Tailwind sees its classes.
 
-- keep only the parts these screens use: drop attachments, sources, model select, screenshot, microphone, export, branching, toolbar, and `code-block.tsx`;
-- use the template's Base UI components and the `render` prop instead of Radix `asChild`, with explicit return types;
-- send on Enter (Shift+Enter adds a line), keep the draft until a send is accepted, and make Stop a plain button, not a submit;
-- split `message-layout.tsx` (`Message`, `MessageContent`, `MessageActions`, `MessageAction`) from `message.tsx` (`MessageResponse` only), so Streamdown loads only with the first reply;
-- run Streamdown without its add-ons and the generated `plugins` prop; add them only when the task description asks for code highlighting, maths, diagrams or CJK text;
-- keep the real shimmer animation, respecting reduced motion, and label every icon button;
-- take the server's `{ base64, mediaType }` in `Image`.
-
-In `apps/app/app/app.css`, import `"streamdown/styles.css"` and add `@source "../node_modules/streamdown/dist";` so Tailwind sees Streamdown's classes.
+If a component named above is missing from `apps/app/app/components/ui/`, add it with the template's pinned shadcn: `cd apps/app && pnpm exec shadcn add <name>`, answering No to overwrites, then give its functions explicit return types until `pnpm run check` passes.
 
 ## Safe response: `AiResponse`
 
-Copy [`ai-response.tsx`](../assets/examples/apps/app/app/components/ai-response.tsx) and [`ai-response-markdown.tsx`](../assets/examples/apps/app/app/components/ai-response-markdown.tsx) into `apps/app/app/components/` unchanged. All AI-written text renders through `<AiResponse text={…} partial={…} isAnimating={…} />`:
+Copy [`ai-response.tsx`](../assets/examples/apps/app/app/components/ai-response.tsx) and [`ai-response-markdown.tsx`](../assets/examples/apps/app/app/components/ai-response-markdown.tsx) into `apps/app/app/components/` unchanged. Model-written prose renders only through `<AiResponse text={…} partial={…} isAnimating={…} />`, because model output can't be trusted with raw HTML. Short values, such as an extracted name, and the exact text of an action the user approves show as plain React text (`whitespace-pre-wrap wrap-anywhere`).
 
-- `partial` while a reply is streaming, stopped or cut off: half-written Markdown is repaired and links show as text.
+- HTML never renders as HTML, and images are blocked.
+- `partial` while a reply is streaming, stopped or cut off: half-written Markdown is repaired and links stay plain text.
 - `isAnimating` only on the reply that is still streaming.
-- Raw HTML is dropped before it's parsed, images are blocked, and Streamdown loads only when the first reply arrives.
+- Streamdown starts loading when the AI screen loads, outside the app's first bundle; until it's ready, text shows as plain text.
+- Don't add Streamdown's code, maths, diagram or CJK plugins unless the task asks for them.
