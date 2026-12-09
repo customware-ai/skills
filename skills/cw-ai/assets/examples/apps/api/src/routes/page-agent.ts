@@ -18,7 +18,7 @@ const PageAgentRequest = z.object({
 const Completion = z.looseObject({ choices: z.array(z.unknown()).min(1) });
 
 // PageAgent retries every status except 401 and 403: 403 stops the run, 502 retries the step.
-const failure = (status: 403 | 502) =>
+const failure = (status: 403 | 502): Response =>
   Response.json({ error: { message: "The AI couldn't operate the page." } }, { status });
 
 /** Mount behind the app's auth and a per-user rate limit: the browser writes PageAgent's prompt. */

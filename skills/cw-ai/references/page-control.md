@@ -7,85 +7,41 @@ This file covers the key points and the traps found in testing, not the whole AP
 ## How it fits together
 
 1. The docked help chat from [chat.md](chat.md) gets an `operatePage` tool with no `execute`.
-2. The user approves the instruction on a card. The browser runs it with [`apps/app/app/lib/operate-page.ts`](../assets/examples/apps/app/app/lib/operate-page.ts), and the result goes back with `addToolOutput`. The chat then continues on its own so the model can report what happened ([continuing after an action](chat.md#continuing-after-an-action)), with this check. Continue only after a page action: the SDK's own check also passes after a step of server lookups, so a reply that ends at the step limit would loop.
+2. The user approves the instruction on a card ([look](ui.md#cards-and-running-actions)). The browser runs it with [`apps/app/app/lib/operate-page.ts`](../assets/examples/apps/app/app/lib/operate-page.ts), and the result goes back with `addToolOutput`. The chat then continues on its own so the model can report what happened ([continuing after an action](chat.md#continuing-after-an-action)), with this check. Continue only after a page action: the SDK's own check also passes after a step of server lookups, so a reply that ends at the step limit would loop.
 
-   ```ts
-   /** True once the latest step's page actions are settled. */
-   function pageActionSettled({ messages }: { messages: ChatMessage[] }): boolean {
-     const parts = messages.at(-1)?.parts ?? [];
-     const stepStart = parts.reduce((start, part, index) => (part.type === "step-start" ? index + 1 : start), 0);
-     const lastStep = parts.slice(stepStart);
-     return (
-       lastStep.some((part) => part.type === "tool-operatePage") &&
-       lastAssistantMessageIsCompleteWithToolCalls({ messages })
-     );
-   }
-   ```
+   `pageActionSettled` is true once the latest step (the parts after the last `step-start`) holds a `tool-operatePage` call and `lastAssistantMessageIsCompleteWithToolCalls` passes.
+
+   Example: [`chat.tsx`](../assets/examples/apps/app/app/components/chat.tsx). [`chat.tsx` L86–L97](../assets/examples/apps/app/app/components/chat.tsx#L86-L97)
+
 3. PageAgent calls the app's own route, [`apps/api/src/routes/page-agent.ts`](../assets/examples/apps/api/src/routes/page-agent.ts). The route sets the model and limits and forwards through `gatewayJson`, so the key stays on the server. Mount it with `app.route("/api/page-agent", pageAgent)` behind the app's auth and a per-user rate limit, and add it to the Vite dev proxy next to `/api/chat`.
 
 ## Key points
 
 **Chat service:** add the tool, and put today's date in the instructions. Without the date, the model asks "which year?" for "18 December" instead of acting. Use the user's time zone when the app knows it.
 
-```ts
-const PageResult = z.strictObject({ success: z.boolean(), message: z.string() });
+The `operatePage` tool has no `execute`: the browser runs it after the user approves. Its input is `{ instruction }` (a trimmed string, 1 to 2,000 characters) and its output is `{ success, message }`. Its description tells the model to write one complete instruction with every value the user gave, and ends "The user approves it before it runs." Per request, after the chat's existing instructions, add: when the user asks you to do something in the app, call `operatePage`; after it returns, say what happened (a cancelled task didn't run, and a stopped or failed one may be partly done); and today's date.
 
-operatePage: tool({
-  description:
-    "Do something in the app on the user's screen: fill in and submit forms, open pages, filter lists, change settings. Write one complete instruction with every value the user gave. The user approves it before it runs.",
-  inputSchema: z.strictObject({ instruction: z.string().trim().min(1).max(2_000) }),
-  outputSchema: PageResult,
-  // No execute: the browser runs it after the user approves.
-}),
-
-// In streamText, per request, after the chat's existing instructions (chatInstructions):
-instructions: `${chatInstructions} When the user asks you to do something in the app, call operatePage. After it returns, say what happened: a cancelled task didn't run, and a stopped or failed one may be partly done. Today is ${new Date().toLocaleDateString("en-US", { dateStyle: "full" })}.`,
-```
+Example: [`apps/api/src/services/chat.ts`](../assets/examples/apps/api/src/services/chat.ts). [`chat.ts` L34](../assets/examples/apps/api/src/services/chat.ts#L34), [`chat.ts` L59–L65](../assets/examples/apps/api/src/services/chat.ts#L59-L65), [`chat.ts` L89–L90](../assets/examples/apps/api/src/services/chat.ts#L89-L90)
 
 **Chat component:**
 
-- Show the approval card only when the reply finished complete (`status === "ready"` and no `unfinished` mark, so not stopped or cut off): an outlined `Item` from the template with the instruction as plain text, exactly as it will run, plus Approve and Cancel. Put the text in a `<p className="whitespace-pre-wrap wrap-anywhere text-sm">` inside `ItemContent`, never in `ItemDescription`, which cuts it to two lines. Put the buttons on their own row below the text, in `<ItemFooter className="justify-end">` with Cancel first and the confirm button last, never in `ItemActions`, which sits beside the text and squeezes it into a narrow column.
-- Render the card, and later the widget, as its own `MessageScrollerItem` after the messages, where the dots show. The reply has no answer text yet, so its own row isn't drawn.
+- Show the approval card only when the reply finished complete (`status === "ready"` and no `unfinished` mark, so not stopped or cut off). The card's look and the running state are in [ui.md](ui.md#cards-and-running-actions).
 - Give buttons only to the first unsettled call in the latest reply. The rest wait their turn, so two runs never overlap.
-- Settle each call exactly once, so a quick Cancel then Approve can't do both.
-- While it runs, the card becomes a small widget: a `Spinner`, a shimmering "Working on the page…" and a Stop button that aborts it.
-- Once a call is settled, its card or widget goes away. The chat's three dots show until the reply says what happened, so don't add `operatePage` to `TOOL_STATUS`.
-- Block Send, Retry and New chat while a card waits or a run is active.
+- Settle each call exactly once, so a quick Cancel then Approve can't do both. Cancel settles at once with `{ success: false, message: "The user cancelled it." }`. Approve starts the run with an `AbortController` and settles when the run ends, by recording its result with `addToolOutput` through `runChatAction`; the run state clears once that returns, even if recording failed (the chat then shows its notice). Stop aborts the controller.
+- Don't add `operatePage` to `TOOL_STATUS`: the card covers it, then the dots ([ui.md](ui.md#cards-and-running-actions)).
 
-```tsx
-const decided = useRef(new Set<string>());
-const [running, setRunning] = useState<{ id: string; controller: AbortController }>();
+Example: [`chat.tsx`](../assets/examples/apps/app/app/components/chat.tsx). [`chat.tsx` L231–L246](../assets/examples/apps/app/app/components/chat.tsx#L231-L246), [`chat.tsx` L185–L188](../assets/examples/apps/app/app/components/chat.tsx#L185-L188), [`chat-reply.tsx` L33–L82](../assets/examples/apps/app/app/components/chat-reply.tsx#L33-L82)
 
-type Decision = { approved: false } | { approved: true; instruction: string };
+**Keep the app visible and Stop reachable:** during a run, PageAgent covers the page with a mask at z-index 2147483641, so the chat panel must sit above it or its Stop button is hidden. PageAgent also only acts on elements that are on top at their center, so on phones, where the panel fills the screen, the panel gives way to a small bar with the status and Stop during a run. The panel's z-index, phone bar and disabled Close are in [ui.md](ui.md#the-docked-panel).
 
-/** Settles a call once: Cancel at once, Approve when the run ends. The run holds until its result is recorded. */
-function decide(toolCallId: string, decision: Decision): void {
-  if (decided.current.has(toolCallId)) return;
-  decided.current.add(toolCallId);
-  const controller = new AbortController();
-  if (decision.approved) setRunning({ id: toolCallId, controller });
-  const result = decision.approved
-    ? operatePage(decision.instruction, controller.signal)
-    : Promise.resolve({ success: false, message: "The user cancelled it." });
-  void result.then(async (output) => {
-    await runChatAction(async () => {
-      await addToolOutput({ tool: "operatePage", toolCallId, output });
-    });
-    setRunning(undefined);
-  });
-}
-```
+The chat reports a run, and how to stop it, to the panel from [`chat-panel.tsx`](../assets/examples/apps/app/app/components/chat-panel.tsx): `Chat` takes an optional `onRunningChange(run)` prop, called whenever the run changes with `{ stop }` (which aborts the run) or `undefined`, and the panel keeps it in state.
 
-**Keep the app visible and Stop reachable:**
-
-- During a run, PageAgent covers the page with a mask at z-index 2147483641. Give the chat panel a higher z-index (`z-[2147483647]`), or its Stop button sits under the mask.
-- PageAgent only acts on elements that are on top at their center. On phones, where the panel fills the screen, shrink it to a small bar with the status and Stop while a run is active.
-- Disable the panel's Close button during a run: closing hides Stop, and the Help button sits under the mask.
+Example: [`chat-panel.tsx` L24–L25](../assets/examples/apps/app/app/components/chat-panel.tsx#L24-L25), [`chat-panel.tsx` L78](../assets/examples/apps/app/app/components/chat-panel.tsx#L78), [`chat.tsx` L207](../assets/examples/apps/app/app/components/chat.tsx#L207)
 
 **Control what the agent reads and can do:**
 
 - Mark the chat panel's root `data-page-agent-ignore="true"`. PageAgent leaves it out of what it reads, so the transcript can't steer a run. It still sends the page's URL and title.
-- Approval is consent to try, not a limit: a run can do anything the user can do on screen, including confirm dialogs, and page text can try to steer it. The ignore marker only hides things from the agent; it isn't a permission check. Keep the run state where the app's screens can read it, and disable sensitive actions, such as delete, pay, share and change role, while a run is active.
+- Approval is consent to try, not a limit: a run can do anything the user can do on screen, including confirm dialogs, and page text can try to steer it. The ignore marker only hides things from the agent; it isn't a permission check. Keep the run state where the app's screens can read it, and disable sensitive actions, such as delete, pay, share and change role, while a run is active. The example keeps the run in the panel; lift it to the layout when screens need it. The server still authorizes every action on its own.
 
 **Route:** PageAgent's prompt comes from the browser, so without auth and a rate limit the route runs anyone's prompt on the app's model. PageAgent retries every status except 401 and 403, three tries per step, so the route returns 403 to stop a run and 502 to retry a step. In testing, about 4% of `meta/muse-ember` page calls failed at the provider and passed on retry.
 
@@ -107,4 +63,4 @@ In the dev sandbox, ask the chat in plain words to:
 - do something you then Cancel;
 - start a longer task and press Stop.
 
-Check the saved records and the screen, not just the chat's reply, and run one at 390px width.
+Check the saved records and the screen, not just the chat's reply. For the look of the card, run and phone bar, including a run at 390px width, follow [Check the UI](ui.md#check-the-ui).

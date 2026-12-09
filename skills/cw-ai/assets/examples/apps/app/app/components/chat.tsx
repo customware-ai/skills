@@ -1,12 +1,19 @@
 import { useChat } from "@ai-sdk/react";
 import type { ChatMessage } from "@cw/api/trpc";
 import { AI_NOT_AVAILABLE, AI_TOO_LONG } from "@cw/shared/ai-errors";
-import { isStaticToolUIPart, isTextUIPart, isToolUIPart, type FinishReason } from "ai";
+import {
+  isStaticToolUIPart,
+  isTextUIPart,
+  isToolUIPart,
+  lastAssistantMessageIsCompleteWithToolCalls,
+  type FinishReason,
+} from "ai";
 import { Result } from "better-result";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { AiResponse } from "~/components/ai-response";
+import { PageActionCard, ReplyNotice, ReplyStatus } from "~/components/chat-reply";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
 import { Button } from "~/components/ui/button";
 import {
@@ -31,40 +38,61 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "~/components/ui/message-scroller";
-import { Spinner } from "~/components/ui/spinner";
+import { APPEAR } from "~/lib/appear";
+import { useHeldHeight } from "~/lib/held-height";
+import { operatePage } from "~/lib/operate-page";
 
-const STARTERS = ["Which todos are still open?", "What should I do first today?"];
+const STARTERS = ["Which todos are still open?", "Add a todo called Buy milk"];
 
-type ToolPart = Extract<ChatMessage["parts"][number], { type: `tool-${string}` }>;
+type Part = ChatMessage["parts"][number];
+type ToolPart = Extract<Part, { type: `tool-${string}` }>;
+type Row = { id: string; user: ChatMessage } | { id: string; reply: ChatMessage | undefined };
 
 /**
  * What each tool shows while it runs, in the user's words. The reply's text replaces it.
- * A tool with its own card, such as a support request or page control, has no entry: dots cover it.
+ * A tool with its own card, such as page control, has no entry: the dots cover it.
  */
 const TOOL_STATUS: Partial<Record<ToolPart["type"], string>> = {
   "tool-listTodos": "Checking your todos",
 };
 
 /**
- * The reply's answer: text after its last tool call or step. Text before a tool call is "checking…"
- * filler, and a Retry that continues a reply starts a new step, so a failed attempt's text drops out.
+ * Where the reply's answer starts: after its last tool call or step. Text before it is a lead-in
+ * ("I'll check your todos."), or a failed attempt's text when Retry continued the reply.
  */
-function answerText(message: ChatMessage): string {
-  const answerStart = message.parts.reduce(
+function answerStart(message: ChatMessage): number {
+  return message.parts.reduce(
     (start, part, index) => (isToolUIPart(part) || part.type === "step-start" ? index + 1 : start),
     0,
   );
+}
+
+/** The reply's answer: its text after the last tool call or step. */
+function answerText(message: ChatMessage): string {
   return message.parts
-    .slice(answerStart)
+    .slice(answerStart(message))
     .filter(isTextUIPart)
     .map((part) => part.text)
     .join("\n\n");
 }
 
 /** A tool call that waits for the user: an approval card, or an action the browser runs. */
-function waitsForUser(part: ChatMessage["parts"][number]): boolean {
+function waitsForUser(part: Part): part is ToolPart {
   return (
     isToolUIPart(part) && (part.state === "approval-requested" || part.state === "input-available")
+  );
+}
+
+/** True once the latest step's page actions are settled, so the chat continues by itself. */
+function pageActionSettled({ messages }: { messages: ChatMessage[] }): boolean {
+  const parts = messages.at(-1)?.parts ?? [];
+  const stepStart = parts.reduce(
+    (start, part, index) => (part.type === "step-start" ? index + 1 : start),
+    0,
+  );
+  return (
+    parts.slice(stepStart).some((part) => part.type === "tool-operatePage") &&
+    lastAssistantMessageIsCompleteWithToolCalls({ messages })
   );
 }
 
@@ -81,73 +109,113 @@ function latestToolStatus(message: ChatMessage | undefined): string | undefined 
   return tool && TOOL_STATUS[tool.type];
 }
 
-/** Three dots where the reply will appear, until something arrives. */
-function TypingDots(): ReactElement {
-  return (
-    <div className="flex h-5 items-center gap-1" aria-hidden="true">
-      {["0ms", "150ms", "300ms"].map((delay) => (
-        <span
-          key={delay}
-          className="size-1.5 animate-bounce rounded-full bg-muted-foreground/70 motion-reduce:animate-none"
-          style={{ animationDelay: delay }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** A live status line in place of the reply, such as a running lookup. */
-function StatusLine({ label }: { label: string }): ReactElement {
-  return (
-    <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner className="size-3.5 motion-reduce:animate-none" />
-      <span className="shimmer">{label}</span>
-    </p>
-  );
-}
-
-/** A temporary conversation with streaming replies and no saved history. */
-export default function Chat(): ReactElement {
+/** A temporary conversation with streaming replies, page control and no saved history. */
+export default function Chat({
+  onRunningChange,
+}: {
+  onRunningChange?: (run: { stop: () => void } | undefined) => void;
+}): ReactElement {
   const [draft, setDraft] = useState("");
   const [unfinished, setUnfinished] = useState<ReadonlyMap<string, "stopped" | "partial">>(
     () => new Map(),
   );
   const [notice, setNotice] = useState<"length" | "interrupted">();
+  const [running, setRunning] = useState<{ id: string; controller: AbortController }>();
   const stopRequested = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const { messages, setMessages, sendMessage, regenerate, stop, status, error, clearError } =
-    useChat<ChatMessage>({
-      throttle: 40,
-      onFinish: ({ message, messages: current, isAbort, isError, finishReason }): void => {
-        const stoppedByUser = stopRequested.current && isAbort;
-        stopRequested.current = false;
-        if (!isAbort && !isError && isComplete(message, finishReason)) {
-          // A Retry that continues a reply keeps its ID, so a complete answer clears the cut-off mark.
-          setUnfinished((previous) => {
-            const next = new Map(previous);
-            next.delete(message.id);
-            return next;
-          });
-          return;
-        }
-        setUnfinished((previous) =>
-          new Map(previous).set(message.id, stoppedByUser ? "stopped" : "partial"),
-        );
-        if (stoppedByUser && current.at(-1)?.id !== message.id) {
-          setMessages([...current, message]);
-        } else if (!stoppedByUser && !isError) {
-          setNotice(finishReason === "length" ? "length" : "interrupted");
-        }
-      },
-    });
+  const decided = useRef(new Set<string>());
+  const continued = useRef(new Set<string>());
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    stop,
+    status,
+    error,
+    clearError,
+    addToolOutput,
+  } = useChat<ChatMessage>({
+    throttle: 40,
+    sendAutomaticallyWhen: ({ messages: current }) => {
+      const last = current.at(-1);
+      if (!last || !pageActionSettled({ messages: current })) return false;
+      // Continue each settled step once: a continuation that fails before it starts a new step
+      // leaves the same step settled, and the SDK would send it again in a loop.
+      const step = `${last.id}:${last.parts.length}`;
+      if (continued.current.has(step)) return false;
+      continued.current.add(step);
+      return true;
+    },
+    onFinish: ({ message, messages: current, isAbort, isError, finishReason }): void => {
+      const stoppedByUser = stopRequested.current && isAbort;
+      stopRequested.current = false;
+      if (!isAbort && !isError && isComplete(message, finishReason)) {
+        // A Retry that continues a reply keeps its ID, so a complete answer clears the cut-off mark.
+        setUnfinished((previous) => {
+          const next = new Map(previous);
+          next.delete(message.id);
+          return next;
+        });
+        return;
+      }
+      setUnfinished((previous) =>
+        new Map(previous).set(message.id, stoppedByUser ? "stopped" : "partial"),
+      );
+      if (stoppedByUser && current.at(-1)?.id !== message.id) {
+        setMessages([...current, message]);
+      } else if (!stoppedByUser && !isError) {
+        setNotice(finishReason === "length" ? "length" : "interrupted");
+      }
+    },
+  });
   const pending = status === "submitted" || status === "streaming";
   const lastMessage = messages.at(-1);
   const lastAssistant = lastMessage?.role === "assistant" ? lastMessage : undefined;
   const tooLong = error?.message === AI_TOO_LONG;
   const unavailable = error?.message === AI_NOT_AVAILABLE;
-  // Until the reply's text arrives, its place shows a running tool's status or three dots.
+  // Until the reply's answer arrives, its place shows a running tool's status or three dots.
   const waiting = pending && (!lastAssistant || answerText(lastAssistant).trim() === "");
   const toolStatus = waiting ? latestToolStatus(lastAssistant) : undefined;
+  // Only the first unsettled call in a complete reply gets a card; the rest wait their turn, so two runs never overlap.
+  const pendingPart =
+    status === "ready" && lastAssistant && !unfinished.has(lastAssistant.id)
+      ? lastAssistant.parts.find(waitsForUser)
+      : undefined;
+  const pageCall =
+    pendingPart?.type === "tool-operatePage" && pendingPart.state === "input-available"
+      ? pendingPart
+      : undefined;
+  // The SDK can't send past a call without a result, so Send, Retry and New chat wait for it.
+  const blocked = pendingPart !== undefined || running !== undefined;
+  const showNotice = (error !== undefined || notice !== undefined) && !pending;
+  const active = pending || blocked;
+  const heldReply = useHeldHeight(active);
+  // One row per message. A reply's row takes its key from the person's message before it and appears
+  // with the dots, so it stays in place from the first dot to the last word.
+  const rows: Row[] = messages.map((message, index) => {
+    const previous = messages[index - 1];
+    return message.role === "user"
+      ? { id: message.id, user: message }
+      : { id: previous?.role === "user" ? `${previous.id}-reply` : message.id, reply: message };
+  });
+  if (lastMessage?.role === "user" && (pending || showNotice)) {
+    rows.push({ id: `${lastMessage.id}-reply`, reply: undefined });
+  }
+
+  useEffect(() => {
+    onRunningChange?.(running && { stop: (): void => running.controller.abort() });
+  }, [running, onRunningChange]);
+
+  // A settled card takes its focused button with it: focus returns to the composer, unless it's elsewhere.
+  const cardId = pendingPart?.toolCallId;
+  useEffect((): (() => void) | undefined => {
+    const input = composer.current;
+    if (!cardId || !input) return;
+    return () => {
+      if (document.activeElement === document.body) input.focus();
+    };
+  }, [cardId]);
 
   /** Maps a rejected SDK action to the same safe recovery notice as an interrupted reply. */
   function runChatAction(action: () => Promise<void>): Promise<Result<void, "interrupted">> {
@@ -160,10 +228,27 @@ export default function Chat(): ReactElement {
     });
   }
 
-  /** Sends a message unless a reply is running; returns whether it was sent. */
+  /** Settles a page call once: Cancel at once, Approve when the run ends. The run holds until recording its result returns. */
+  function decide(toolCallId: string, instruction: string, approved: boolean): void {
+    if (decided.current.has(toolCallId)) return;
+    decided.current.add(toolCallId);
+    const controller = new AbortController();
+    if (approved) setRunning({ id: toolCallId, controller });
+    const result = approved
+      ? operatePage(instruction, controller.signal)
+      : Promise.resolve({ success: false, message: "The user cancelled it." });
+    void result.then(async (output) => {
+      await runChatAction(async () => {
+        await addToolOutput({ tool: "operatePage", toolCallId, output });
+      });
+      setRunning(undefined);
+    });
+  }
+
+  /** Sends a message unless a reply is running or an action waits; returns whether it was sent. */
   function send(text: string): boolean {
     const content = text.trim();
-    if (!content || pending) return false;
+    if (!content || pending || blocked) return false;
     setNotice(undefined);
     stopRequested.current = false;
     void runChatAction(() => sendMessage({ text: content }));
@@ -177,18 +262,25 @@ export default function Chat(): ReactElement {
 
   /** Starts over when the history no longer fits the model. */
   function newChat(): void {
+    if (blocked) return;
     clearError();
     setNotice(undefined);
     setUnfinished(new Map());
     setMessages([]);
   }
 
-  /** Retry only when a turn exists; regenerate rejects for missing turns. */
+  /**
+   * Retries the last turn. A reply that already recorded a tool result continues from it with
+   * sendMessage(); regenerate() would drop the whole reply, so the model would propose the action again.
+   */
   function retry(): void {
-    if (!messages.length || pending) return;
+    if (!lastMessage || pending || blocked) return;
     setNotice(undefined);
     stopRequested.current = false;
-    void runChatAction(() => regenerate());
+    const continues = lastAssistant?.parts.some(
+      (part) => isToolUIPart(part) && part.state === "output-available",
+    );
+    void runChatAction(() => (continues ? sendMessage() : regenerate()));
   }
 
   return (
@@ -198,7 +290,7 @@ export default function Chat(): ReactElement {
           <EmptyHeader>
             <EmptyTitle>Ask a question</EmptyTitle>
             <EmptyDescription>
-              Answers come from your todos. This conversation isn’t saved.
+              Ask about your todos. This conversation isn’t saved.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center">
@@ -221,85 +313,121 @@ export default function Chat(): ReactElement {
         <MessageScrollerProvider autoScroll>
           <MessageScroller className="flex-1">
             <MessageScrollerViewport>
-              <MessageScrollerContent className="px-4 py-6">
-                {messages.map((message) => {
-                  const text = answerText(message);
-                  const hasText = text.trim() !== "";
-                  const wasStopped = unfinished.get(message.id) === "stopped";
-                  if (!hasText && !wasStopped) return null;
-                  const streaming = status === "streaming" && message.id === lastAssistant?.id;
-                  return (
-                    <MessageScrollerItem
-                      key={message.id}
-                      messageId={message.id}
-                      scrollAnchor={message.role === "user"}
-                    >
-                      <Message align={message.role === "user" ? "end" : "start"}>
-                        <MessageContent>
-                          {message.role === "user" ? (
-                            <Bubble variant="muted">
-                              <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
+              <MessageScrollerContent className="px-4 pt-6 pb-2">
+                {rows.map((row, position) => {
+                  if ("user" in row) {
+                    return (
+                      <MessageScrollerItem key={row.id} messageId={row.id}>
+                        <Message align="end">
+                          <MessageContent>
+                            <Bubble variant="muted" className={APPEAR}>
+                              <BubbleContent className="whitespace-pre-wrap">
+                                {answerText(row.user)}
+                              </BubbleContent>
                             </Bubble>
-                          ) : (
-                            <>
-                              {hasText && (
-                                <AiResponse
-                                  text={text}
-                                  partial={streaming || unfinished.has(message.id)}
-                                  isAnimating={streaming}
-                                />
-                              )}
-                              {wasStopped && (
-                                <p className="text-xs text-muted-foreground">Stopped</p>
-                              )}
-                            </>
+                          </MessageContent>
+                        </Message>
+                      </MessageScrollerItem>
+                    );
+                  }
+                  const { reply } = row;
+                  const current = position === rows.length - 1;
+                  const start = reply ? answerStart(reply) : 0;
+                  const texts = (reply?.parts ?? []).flatMap((part, index) =>
+                    isTextUIPart(part) && part.text.trim() !== ""
+                      ? [{ index, text: part.text }]
+                      : [],
+                  );
+                  const lastText = texts.at(-1)?.index;
+                  const streaming = current && status === "streaming";
+                  const cut = streaming || (reply !== undefined && unfinished.has(reply.id));
+                  const wasStopped = reply !== undefined && unfinished.get(reply.id) === "stopped";
+                  const card = current ? pageCall : undefined;
+                  // A past reply with nothing to show takes no space; the current one stays for the whole turn.
+                  if (
+                    texts.length === 0 &&
+                    !card &&
+                    !wasStopped &&
+                    !(current && (active || showNotice))
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <MessageScrollerItem key={row.id} messageId={row.id}>
+                      <Message align="start">
+                        {/* One column: text, then the card or the waiting state, so each takes the place of the one before. */}
+                        <MessageContent
+                          ref={current ? heldReply : undefined}
+                          className="transition-[min-height] duration-300 motion-reduce:transition-none"
+                        >
+                          {texts.map(({ index, text }) => (
+                            // Text stays once shown. A lead-in fades to muted when a tool call follows it.
+                            <div
+                              key={index}
+                              className={`${APPEAR} transition-colors duration-300 ${index < start ? "text-muted-foreground" : ""}`}
+                            >
+                              <AiResponse
+                                text={text}
+                                partial={cut && index === lastText}
+                                isAnimating={streaming && index === lastText}
+                              />
+                            </div>
+                          ))}
+                          {card && (
+                            <PageActionCard
+                              key={card.toolCallId}
+                              instruction={card.input.instruction}
+                              running={running?.id === card.toolCallId}
+                              onDecide={(approved) =>
+                                decide(card.toolCallId, card.input.instruction, approved)
+                              }
+                              onStop={() => running?.controller.abort()}
+                            />
+                          )}
+                          {current && waiting && <ReplyStatus label={toolStatus} />}
+                          {wasStopped && <p className="text-xs text-muted-foreground">Stopped</p>}
+                          {current && showNotice && (
+                            <ReplyNotice
+                              message={
+                                tooLong || unavailable
+                                  ? error.message
+                                  : notice === "length"
+                                    ? "The reply ran out of room before it could finish. Try asking for a shorter answer."
+                                    : notice === "interrupted"
+                                      ? "The reply was interrupted."
+                                      : "Could not get a reply. Please try again."
+                              }
+                              recovery={
+                                unavailable
+                                  ? undefined
+                                  : tooLong
+                                    ? { label: "New chat", run: newChat, disabled: blocked }
+                                    : { label: "Retry", run: retry, disabled: blocked }
+                              }
+                            />
                           )}
                         </MessageContent>
                       </Message>
                     </MessageScrollerItem>
                   );
                 })}
-                {waiting && (
-                  <MessageScrollerItem messageId="reply-status">
-                    <Message>
-                      <MessageContent>
-                        {toolStatus ? <StatusLine label={toolStatus} /> : <TypingDots />}
-                      </MessageContent>
-                    </Message>
-                  </MessageScrollerItem>
-                )}
               </MessageScrollerContent>
             </MessageScrollerViewport>
             <MessageScrollerButton className="size-11" />
           </MessageScroller>
         </MessageScrollerProvider>
       )}
-      <div className="grid shrink-0 gap-3 p-4">
+      {/* A small gap above the composer keeps the newest message close to it. */}
+      <div className="shrink-0 px-4 pb-4">
         <div className="sr-only" aria-live="polite">
           {pending
             ? (toolStatus ?? "Writing a reply…")
-            : lastAssistant && unfinished.get(lastAssistant.id) === "stopped"
-              ? "Reply stopped"
-              : ""}
+            : running
+              ? "Working on the page…"
+              : lastAssistant && unfinished.get(lastAssistant.id) === "stopped"
+                ? "Reply stopped"
+                : ""}
         </div>
-        {(error || notice) && !pending && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-1">
-            <p role="alert" className="text-sm text-destructive">
-              {tooLong || unavailable
-                ? error.message
-                : notice === "length"
-                  ? "The reply ran out of room before it could finish. Try asking for a shorter answer."
-                  : notice === "interrupted"
-                    ? "The reply was interrupted."
-                    : "Could not get a reply. Please try again."}
-            </p>
-            {!unavailable && (
-              <Button variant="outline" className="min-h-11" onClick={tooLong ? newChat : retry}>
-                {tooLong ? "New chat" : "Retry"}
-              </Button>
-            )}
-          </div>
-        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -311,7 +439,7 @@ export default function Chat(): ReactElement {
               ref={composer}
               aria-label="Message"
               placeholder="Write a message…"
-              className="max-h-40 p-3"
+              className="max-h-40 min-h-0 p-3"
               value={draft}
               onChange={(event) => setDraft(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -329,7 +457,7 @@ export default function Chat(): ReactElement {
                 variant={pending ? "outline" : "default"}
                 aria-label={pending ? "Stop the reply" : "Send message"}
                 className="ml-auto size-11 data-disabled:opacity-50"
-                disabled={!pending && !draft.trim()}
+                disabled={!pending && (blocked || !draft.trim())}
                 focusableWhenDisabled
                 onClick={pending ? stopReply : undefined}
               >

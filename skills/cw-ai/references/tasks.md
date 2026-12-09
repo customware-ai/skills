@@ -2,7 +2,7 @@
 
 **What:** single requests that return one result, such as a decision, extracted fields, a draft or an image.
 
-**Why this shape:** each runs as a tRPC mutation calling a server service, like any other app action. The browser never sees the gateway, and the template's pending and error patterns apply unchanged. Copy only the pattern the task needs.
+**Why this shape:** each runs as a tRPC mutation calling a server service, like any other app action. The browser never sees the gateway. Copy only the pattern the task needs. What the person sees while a task runs, and when it fails, is in [ui.md](ui.md#one-off-tasks).
 
 ## Server
 
@@ -91,11 +91,11 @@ ai: t.router({
 
 ## Client
 
-First complete the [UI setup](ui.md#install) the page needs. Keep structured fields and decisions in semantic HTML. Mount this page as a lazy route in `apps/app/app/routes.ts`.
+First complete the [UI setup](ui.md#setup) the page needs, and build the page's pending, result and error states as [ui.md](ui.md#one-off-tasks) describes. Mount this page as a lazy route in `apps/app/app/routes.ts`.
 
-Example: [`apps/app/app/routes/ai-tasks.tsx`](../assets/examples/apps/app/app/routes/ai-tasks.tsx). Read it before writing this file, then adapt it to the app.
+Example: [`apps/app/app/routes/ai-tasks.tsx`](../assets/examples/apps/app/app/routes/ai-tasks.tsx). Read it before writing this file, then adapt it to the app. It uses [`ai-response.tsx`](../assets/examples/apps/app/app/components/ai-response.tsx), [`ai-response-markdown.tsx`](../assets/examples/apps/app/app/components/ai-response-markdown.tsx) and [`lib/appear.ts`](../assets/examples/apps/app/app/lib/appear.ts).
 
 **After generating:**
 
-- Store generated images with the app's normal file storage; never link to provider URLs.
+- Store generated images with the app's normal file storage; never link to provider URLs. The image's placeholder while it generates is in [ui.md](ui.md#one-off-tasks).
 - Treat an uncertain decision (low probability or confidence) as a case for a person to review, not as permission to act.

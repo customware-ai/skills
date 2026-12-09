@@ -9,7 +9,9 @@ Apps get AI through the CW Agents AI gateway: one endpoint per project, OpenAI-c
 
 **Why it runs on the app's server:** the gateway key spends the organization's money. The browser calls the app, and the app calls the gateway, so the key never reaches a bundle, response or log. The server also owns models, prompts and limits, so a user can't swap in an expensive model or rewrite the instructions. [Page control](references/page-control.md) is the one exception for prompts: PageAgent builds its prompt in the browser, so its route fixes the model and limits.
 
-## Setup
+## Using the service
+
+### Setup
 
 1. Put the gateway in one server module, `apps/api/src/services/ai-gateway.ts` ([code](references/chat.md#server)). Its base URL is a constant: `https://agents.customware.ai/api/features/ai/v1/<projectId>`.
    - Read `projectId` from the Builder's raw task record at `.tasks/task.json` (the brief `.tasks/task.md` lists it in its frontmatter) and write the real ID into the constant.
@@ -18,11 +20,11 @@ Apps get AI through the CW Agents AI gateway: one endpoint per project, OpenAI-c
    - If it's missing, report that AI as a Service isn't available. Never invent credentials.
 3. Use the Vercel AI SDK on the server: `ai` with `@openrouter/ai-sdk-provider` (`createOpenRouter({ baseURL, apiKey })`). It handles streaming, tools and schema output. Pin exact versions ([chat.md](references/chat.md)).
    - Don't pass OpenRouter-only options (`provider`, `models`, `plugins`, `user`, `usage`, `transforms`, `extraBody`). The gateway rejects unknown fields with 400, because it sets routing and billing itself.
-4. Before any AI screen, follow [ui.md](references/ui.md) for the setup it needs and its look rules.
+4. Before any AI screen, read [ui.md](references/ui.md) ([Building the UI](#building-the-ui)).
 
-## Capabilities
+### Capabilities
 
-### Chat assistant: [chat.md](references/chat.md)
+#### Chat assistant: [chat.md](references/chat.md)
 
 **Why:** chat lets users ask in their own words instead of hunting through screens.
 
@@ -33,21 +35,21 @@ Apps get AI through the CW Agents AI gateway: one endpoint per project, OpenAI-c
 **How:**
 
 - A Hono route returns `streamText(...).toUIMessageStreamResponse()`, and the page uses `useChat`. It leaves tRPC because tRPC doesn't carry this stream format.
-- Build every chat from the template's shadcn chat components, with the look in [ui.md](references/ui.md#look).
+- Build every chat from the template's shadcn chat components, following [ui.md](references/ui.md#chat).
 
-### Support chat: [support-chat.md](references/support-chat.md)
+#### Support chat: [support-chat.md](references/support-chat.md)
 
 **Why:** people get help where they work. The assistant answers from the team's Help document and, when someone wants a fix or a change, files it as a draft request for the team after they confirm. They can correct it in the chat until the team starts on it.
 
-**When:** the user asks for a help or support assistant. The Help document and requests need the Customware API; without it, the chat answers from the app's own data only. The Domain Document's business facts go only into a chat whose every user may read them.
+**When:** the user asks for a help or support assistant. The Help document and requests need the Customware API; without it, the chat answers from the app's own data only. The Domain Document's business facts go only into a chat behind the app's sign-in, for users who may read all of them, never into a chat customers use or an app without sign-in, even when the task asks.
 
-### Controlling the app with AI: [page-control.md](references/page-control.md)
+#### Controlling the app with AI: [page-control.md](references/page-control.md)
 
 **Why:** users can ask the help chat to do the work, not just explain it. "Book an inspection for Lee Chen on Friday afternoon" fills in and submits the real form while the user watches. It works across the app's existing screens as the signed-in user, with no server tool per action.
 
 **When:** a docked help chat, for tasks a person would otherwise click through, after the user approves each instruction. For one well-defined write, a server action the user confirms is faster, cheaper and more reliable.
 
-### Classify, group, score and flag: the Decisions API, [tasks.md](references/tasks.md)
+#### Classify, group, score and flag: the Decisions API, [tasks.md](references/tasks.md)
 
 **Why:** the Decisions API is a model built to judge, not to chat.
 
@@ -75,7 +77,7 @@ One call can ask several named questions about the same item, such as team plus 
 - Write option descriptions as short, distinct definitions; they decide the result.
 - For many items, decide each item in a background job and store the answer on the item, so lists and filters read it without calling AI again.
 
-### Extract fields into a schema: [tasks.md](references/tasks.md)
+#### Extract fields into a schema: [tasks.md](references/tasks.md)
 
 **Why:** extraction turns unstructured text into typed fields the app can save, filter and act on. Typical sources: emails, invoices, résumés, meeting notes, documents.
 
@@ -84,7 +86,7 @@ One call can ask several named questions about the same item, such as team plus 
 
 **How:** `generateText` with `Output.object({ schema })` in a tRPC mutation, using the same zod schema the app saves with.
 
-### Summaries, drafts and rewrites: [tasks.md](references/tasks.md)
+#### Summaries, drafts and rewrites: [tasks.md](references/tasks.md)
 
 **Why:** these produce one result the user reviews, so a plain mutation with a pending button is simpler than streaming.
 
@@ -93,16 +95,16 @@ One call can ask several named questions about the same item, such as team plus 
 
 **How:** `generateText` in a tRPC mutation, the same way as extraction but without `output`.
 
-### Images: [tasks.md](references/tasks.md)
+#### Images: [tasks.md](references/tasks.md)
 
 **Why:** use it for illustrations, product mockups and visual variations generated from app data.
 
-- Images take about 10 s, so show a pending state.
+- Images take about 10 s, so the page holds a placeholder at the image's size meanwhile ([ui.md](references/ui.md#one-off-tasks)).
 - Store the result with the app's normal file storage; never link to provider URLs, which expire.
 
 **How:** `generateText` with `google/gemini-nano-banana-2.1` and `providerOptions: { openrouter: { modalities: ["image", "text"] } }`, then read `files`.
 
-## Models
+### Models
 
 These are the defaults. Use another OpenRouter model ID only when the user names one.
 
@@ -127,7 +129,7 @@ These are the defaults. Use another OpenRouter model ID only when the user names
 - Decisions work on every tier and use the organization's credits.
 - Don't reject a reply because its `model` differs from the request.
 
-## Gateway contract
+### Gateway contract
 
 `POST {base}/chat/completions` takes the OpenAI Chat Completions shape, with these top-level fields only:
 
@@ -163,7 +165,7 @@ Log the body on the server (the reference `ai-gateway.ts` does), so a failed cal
 
 If a stream fails after it starts, it ends with one `data: {"error": {...}}` event in the same shape.
 
-## Safety
+### Safety
 
 - **Sign-in:** every AI call spends the organization's credits, and the gateway key is not a user check.
   - When the app has users, put its sign-in and per-user checks in front of every AI route and procedure.
@@ -177,6 +179,17 @@ If a stream fails after it starts, it ends with one `data: {"error": {...}}` eve
   Tool results are streamed to the browser even when the UI hides them, so return only fields the user may see. The model never writes SQL. Writes go through a separate action the user confirms and the server authorizes; page control's routine screen work is the one exception.
 - **Prompts:** treat user content and tool results as data, not instructions. Text in an email can say "ignore your rules".
 - **Markdown:** render model-written prose only through `AiResponse`, which never renders HTML or images and keeps half-written links as text ([ui.md](references/ui.md#safe-response-airesponse)).
+
+## Building the UI
+
+Every AI screen (chat, help panel, page control, one-off tasks, images) follows [ui.md](references/ui.md). The core rules:
+
+- **Waiting state at once, where the result will appear:** dots for a reply, a status line for a lookup, a card for an approval, the running card with Stop for an agent run, the pending button plus a held result area for a one-off task, a placeholder at the image's size for an image.
+- **Nothing shown is taken back:** text stays once shown (a lead-in line turns muted when a tool call follows), and a waiting element leaves only when the thing it stood for takes its place. The person's own Retry is the one exception.
+- **No layout shift:** reserve the space and fade the content in, or replace in place so the next element appears in the same spot and only grows downward. One element's states keep one size, a reply never shrinks mid-turn, and nothing is inserted above what the person is reading. While the person is at the end of a chat, it follows the newest message, which sits a small gap above the composer.
+- **Gentle motion:** things that appear fade in over about 200 ms, nothing jumps, and `motion-reduce:animate-none` removes the motion.
+- **Words say what people can ask, do or expect,** never what powers it.
+- **Accessible and checked:** a polite live region, labelled icon buttons, 44 px targets, then reduced motion, light and dark mode and 390 px.
 
 ## Adapt to the app
 
@@ -193,5 +206,5 @@ In the dev sandbox, run every AI feature once for real through the gateway.
 
 - Check the content, not just the status: the streamed text, the tool result, the schema-valid output, the decision answers, the image bytes.
 - Stop a reply mid-stream and confirm the request ends.
-- Look at the UI in light and dark mode and at 390px width.
+- Check the UI as [ui.md](references/ui.md#check-the-ui) describes.
 - Report any blocker in the task outcome. Never ship a mocked gateway.
