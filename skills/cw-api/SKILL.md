@@ -46,7 +46,7 @@ Each request sends `Authorization: Bearer ${CUSTOMWARE_API_KEY}`.
 
 - Headers:
   - `Content-Type: application/json`;
-  - `Idempotency-Key`: 1–128 letters, digits, `-` or `_`. Generate one per submission (for example `crypto.randomUUID()`). Reuse the same key with the same body when you retry a lost response; the original response comes back instead of a duplicate. Its `status` is as of filing, even if the task changed or was deleted since; read the task for its current status.
+  - `Idempotency-Key`: 1–128 letters, digits, `-` or `_`. Generate one per submission (for example `crypto.randomUUID()`). Reuse the same key with the same body when you retry a lost response within 14 days; the original response comes back instead of a duplicate. Its `status` is as of filing, even if the task changed or was deleted since; read the task for its current status.
 - Body: exactly `{ name, description, support? }`, at most 1 MiB. `support` is `{ email: string | null }`.
 - Live app: `201 { dryRun: false, task: { id, number, name, status, support } }`.
 - Sandbox or preview: `200 { dryRun: true, task: null }`.
