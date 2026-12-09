@@ -49,7 +49,7 @@ const tools = {
     contextSchema: z.strictObject({ requester: z.string(), email: z.string().nullable() }),
     execute: async ({ title, details }, { toolCallId, context }) => {
       // One transaction keyed by requester and tool call: returns the stored submission, or charges the
-      // app's limit (for example 5 requests per person per hour) and stores the request with a new key.
+      // app's limit (for example 50 requests per person per hour) and stores the request with a new key.
       const reserved = await reserveSupportSubmission(context.requester, toolCallId, {
         name: title,
         description: details,
