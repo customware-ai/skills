@@ -23,7 +23,7 @@ Send transactional email through the CW Agents outbound email feature. The brows
 import { z } from "zod";
 
 const PROJECT_ID = "<projectId>"; // Replace with the real ID from .tasks/task.json.
-const SEND_URL = `https://agents.customware.ai/api/features/out-email/v2/${PROJECT_ID}/send`;
+const SEND_URL = `https://agents.customware.ai/api/features/out-email/v1/${PROJECT_ID}/send`;
 
 type Email = { to: string; subject: string; html: string; text: string };
 type SendResult = { status: "sent" } | { status: "failed"; message: string } | { status: "unconfirmed" };
